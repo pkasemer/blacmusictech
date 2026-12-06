@@ -90,7 +90,7 @@ export function TrackMetadataCard({ releaseId, trackKey }: { releaseId: string; 
               </li>
             ))}
           </ul>
-          <BulkDialog kind={bulk} trackIds={selected} tax={tax.data} onClose={() => setBulk(null)} onApplied={() => (setPicked(new Set()), q.reload())} />
+          <BulkDialog kind={bulk} trackIds={selected} tax={tax.data} onClose={() => setBulk(null)} onApplied={() => (setPicked(new Set()), q.reload())} onPartly={q.reload} />
         </>
       )}
     </Card>

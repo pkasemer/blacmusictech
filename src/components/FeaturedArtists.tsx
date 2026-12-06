@@ -7,6 +7,7 @@ import { canLink, featuredArtistError, featureNote, pickBlock, type Feature, typ
 import type { ArtistList } from "@/lib/types";
 import { useApi, useDebounced } from "@/lib/useApi";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { VerifiedBadge } from "./VerifiedBadge";
 import { Modal } from "./Dialogs";
 import { IClose } from "./icons";
 import { useToast } from "./Shell";
@@ -96,7 +97,7 @@ export function FeaturedArtistsCard({ releaseId, mainArtistId, onChanged }: { re
                       ) : (
                         <span className="truncate font-medium">{f.name}</span>
                       )}
-                      {f.verified && <span className="text-xs text-success-ink">Verified</span>}
+                      {f.verified && <VerifiedBadge size={14} />}
                       {featureNote(f) && <span className="text-xs text-muted">{featureNote(f)}</span>}
                       {canLink(f) && (
                         <Button small disabled={linking} aria-label={`Link the profile of ${f.name} on ${place.label}`} onClick={() => void link(place, f.artistId, f.name)}>

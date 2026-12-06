@@ -135,7 +135,7 @@ export function Workspace({
         )}
 
         <section aria-label="Canvas" className="scroll-thin relative order-1 min-w-0 flex-1 bg-canvas lg:order-2 lg:overflow-y-auto">
-          <div className="mx-auto w-full max-w-3xl p-4 sm:p-5">{children}</div>
+          <div className={cx("mx-auto w-full p-4 sm:p-5", right ? "max-w-3xl" : "")}>{children}</div>
         </section>
 
         {right && showRight && (

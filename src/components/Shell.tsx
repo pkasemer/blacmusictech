@@ -44,9 +44,10 @@ const SHORTCUTS: [string, string][] = [
   ["G then K", "Go to API keys"],
   ["G then H", "Go to Server"],
   ["G then Q", "Go to Song processing"],
+  ["G then N", "Go to Enquiries"],
   ["Esc", "Close a dialog or menu"],
 ];
-const GO: Record<string, string> = { d: "/", v: "/verifications", p: "/playlists", s: "/sections", r: "/releases", a: "/artists", u: "/users", i: "/search-insights", l: "/audit-log", m: "/imports", k: "/api-keys", h: "/server", q: "/processing", t: "/taxonomy", w: "/reviews" };
+const GO: Record<string, string> = { d: "/", v: "/verifications", p: "/playlists", s: "/sections", r: "/releases", a: "/artists", u: "/users", i: "/search-insights", l: "/audit-log", m: "/imports", k: "/api-keys", h: "/server", q: "/processing", t: "/taxonomy", w: "/reviews", e: "/sweepers", n: "/enquiries" };
 
 const typing = (el: EventTarget | null) => el instanceof HTMLElement && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName));
 

@@ -2,7 +2,8 @@
 
 import { useEffect, useId, useState } from "react";
 import { api, ApiError } from "@/lib/api";
-import { albumKind, combinable, combineError, defaultVisibility, keepOrder, move, visibilityWarning } from "@/lib/combine";
+import { everyRelease } from "@/lib/artistReleases";
+import { addable, albumKind, baseVisibility, combinable, combineError, defaultVisibility, keepOrder, move, visibilityWarning } from "@/lib/combine";
 import { usableGenre } from "@/lib/taxonomy";
 import type { GenreList, ReleaseDetail, ReleaseRow } from "@/lib/types";
 import { useApi } from "@/lib/useApi";
@@ -10,14 +11,55 @@ import { VisibilityBadge } from "./badges";
 import { ImagePicker } from "./CoverUpload";
 import { Modal } from "./Dialogs";
 import { IArrowDown, IArrowUp, IImage } from "./icons";
-import { Button, ErrorBox, Field, IconButton, Input, Loading, Select, cx } from "./ui";
+import { Button, ErrorBox, Field, IconButton, Input, Loading, SearchField, Select, cx } from "./ui";
 
-export function CombineDialog({ open, artistName, releases, onClose, onDone }: { open: boolean; artistName: string; releases: ReleaseRow[]; onClose: () => void; onDone: (releaseId: string) => void }) {
+interface Props {
+  artistId: string;
+  /** the release being added to: it is always included, and its title, cover and date are kept unless changed */
+  base?: ReleaseDetail;
+  /** releases already ticked on the page this was opened from */
+  preselected?: string[];
+  onClose: () => void;
+  /** `note` says what could not be carried over */
+  onDone: (releaseId: string, note?: string) => void;
+}
+
+export function CombineDialog({ open, artistName, ...props }: Props & { open: boolean; artistName: string }) {
+  const title = !props.base ? `Make an album or EP for ${artistName}` : props.base.type === "album" ? `Add releases to "${props.base.title}"` : `Make "${props.base.title}" part of an album`;
   return (
-    <Modal open={open} title={`Make an album or EP for ${artistName}`} onClose={onClose} wide>
-      {open && <CombineForm releases={releases} onClose={onClose} onDone={onDone} />}
+    <Modal open={open} title={title} onClose={props.onClose} wide>
+      {open && <Loader {...props} />}
     </Modal>
   );
+}
+
+function Loader(props: Props) {
+  const [rows, setRows] = useState<ReleaseRow[]>();
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const ctrl = new AbortController();
+    everyRelease({ artistId: props.artistId }, ctrl.signal).then(
+      (found) => {
+        if (!ctrl.signal.aborted) setRows(found);
+      },
+      (e: unknown) => {
+        if (!ctrl.signal.aborted) setError(e instanceof ApiError ? e.message : "Could not read the releases.");
+      },
+    );
+    return () => ctrl.abort();
+  }, [props.artistId]);
+  if (error) return <ErrorBox error={error} />;
+  if (!rows) return <Loading rows={3} />;
+  if (props.base && addable(rows, props.base.id).length === 0)
+    return (
+      <div className="space-y-4">
+        <p className="text-sm text-muted">This artist has no other release with a finished song to add. To put more songs here, upload them under <strong>Add tracks</strong>{props.base.type === "single" ? " and change the type to Album under Details" : ""}.</p>
+        <div className="flex justify-end">
+          <Button onClick={props.onClose}>Close</Button>
+        </div>
+      </div>
+    );
+  return <CombineForm {...props} releases={rows} />;
 }
 
 /** The full releases (for their songs), fetched as they are ticked and kept. */
@@ -43,13 +85,16 @@ function useReleaseDetails(ids: string[]) {
   return { map, error, loading: !!missing && !error };
 }
 
-function CombineForm({ releases, onClose, onDone }: { releases: ReleaseRow[]; onClose: () => void; onDone: (releaseId: string) => void }) {
-  const [pickedIds, setPickedIds] = useState<string[]>([]);
+function CombineForm({ releases, base, preselected, onClose, onDone }: Props & { releases: ReleaseRow[] }) {
+  const [pickedIds, setPickedIds] = useState<string[]>(() => (base ? [base.id] : (preselected ?? []).filter((id) => releases.some((r) => r.id === id && combinable(r)))));
+  // what arrived ticked is listed first, and stays there while ticking
+  const [first] = useState(() => new Set(pickedIds));
+  const [search, setSearch] = useState("");
   const [order, setOrder] = useState<string[]>([]);
-  const [title, setTitle] = useState("");
+  const [title, setTitle] = useState(base?.title ?? "");
   const [genre, setGenre] = useState<string | null>(null);
-  const [date, setDate] = useState("");
-  const [cover, setCover] = useState<string>(""); // a release id, "upload" or "none"
+  const [date, setDate] = useState(base?.releaseDate ?? "");
+  const [cover, setCover] = useState<string>(base?.coverUrl ? base.id : ""); // a release id, "upload" or "none"
   const [uploaded, setUploaded] = useState<{ id: string; url?: string } | null>(null);
   const [visibility, setVisibility] = useState<"draft" | "public" | null>(null);
   const [agreed, setAgreed] = useState(false);
@@ -69,7 +114,14 @@ function CombineForm({ releases, onClose, onDone }: { releases: ReleaseRow[]; on
   // until a choice is made (or the chosen release is unticked): the first picked cover, else none
   const coverChoice = cover === "upload" || cover === "none" || covers.some((r) => r.id === cover) ? cover : (covers[0]?.id ?? "none");
   const genreValue = usableGenre(genre ?? details.map.get(pickedIds[0] ?? "")?.genre ?? "", genres.data?.genres);
-  const vis = visibility ?? defaultVisibility(picked);
+  const vis = visibility ?? (base ? baseVisibility(base) : defaultVisibility(picked));
+  const term = search.trim().toLowerCase();
+  // this release first, then what can be chosen; when adding to a release, nothing else is listed
+  const rank = (r: ReleaseRow) => (r.id === base?.id ? 0 : first.has(r.id) ? 0.5 : combinable(r) ? 1 : 2);
+  const listed = releases
+    .filter((r) => !base || rank(r) < 2)
+    .filter((r) => !term || r.id === base?.id || pickedIds.includes(r.id) || r.title.toLowerCase().includes(term))
+    .sort((x, y) => rank(x) - rank(y));
   const warning = visibilityWarning(picked, vis);
   const kind = albumKind(songs.length);
   const ready = picked.length >= 2 && picked.length <= 50 && allLoaded && title.trim().length > 0 && (coverChoice !== "upload" || !!uploaded) && agreed;
@@ -90,7 +142,16 @@ function CombineForm({ releases, onClose, onDone }: { releases: ReleaseRow[]; on
           visibility: vis,
         },
       });
-      onDone(made.id);
+      // the new album starts without a description: bring the old one over
+      let note: string | undefined;
+      if (base?.description) {
+        try {
+          await api(`/releases/${made.id}`, { method: "PATCH", body: { description: base.description } });
+        } catch {
+          note = "The description could not be copied. Add it again under Details.";
+        }
+      }
+      onDone(made.id, note);
     } catch (e) {
       setError(e instanceof ApiError ? combineError(e.code, e.status, e.message) : "Could not combine the releases.");
       setBusy(false);
@@ -119,21 +180,23 @@ function CombineForm({ releases, onClose, onDone }: { releases: ReleaseRow[]; on
       }}
     >
       <fieldset>
-        <legend className="mb-1.5 text-sm font-semibold">1. Choose 2 to 50 releases</legend>
+        <legend className="mb-1.5 text-sm font-semibold">{base ? "1. Choose what to add" : "1. Choose 2 to 50 releases"}</legend>
+        {releases.length > 8 && <SearchField aria-label="Search this artist's releases" placeholder="Search releases…" value={search} onChange={(e) => setSearch(e.target.value)} className="mb-2" />}
         <ul className="relative max-h-48 divide-y divide-line overflow-y-auto rounded-control border border-line text-sm">
-          {releases.map((r) => (
+          {listed.map((r) => (
             <li key={r.id}>
               <label className={cx("flex items-center gap-3 px-3 py-2", !combinable(r) && "opacity-50")}>
                 <input
                   type="checkbox"
                   className="size-4 accent-primary"
-                  disabled={!combinable(r)}
+                  disabled={!combinable(r) || r.id === base?.id}
                   checked={pickedIds.includes(r.id)}
                   onChange={(e) => setPickedIds((old) => (e.target.checked ? [...old, r.id] : old.filter((x) => x !== r.id)))}
                 />
                 <span className="min-w-0 flex-1 truncate">
                   {r.title}
                   <span className="ml-2 text-xs text-muted">
+                    {r.id === base?.id ? "This release · " : ""}
                     {r.trackCount} song{r.trackCount === 1 ? "" : "s"}
                   </span>
                 </span>
@@ -216,13 +279,14 @@ function CombineForm({ releases, onClose, onDone }: { releases: ReleaseRow[]; on
                 {v === "public" ? "Publish now" : "Save as a draft"}
               </label>
             ))}
+            {base?.visibility === "scheduled" && <p className="rounded-control border border-warning/40 bg-warning/10 px-3 py-2 text-warning-ink">This release is scheduled. The new {kind} does not keep that time: save it as a draft and schedule it again.</p>}
             {warning && <p className="rounded-control border border-warning/40 bg-warning/10 px-3 py-2 text-warning-ink">{warning}</p>}
           </fieldset>
 
           <label className="flex items-start gap-2 text-sm">
             <input type="checkbox" className="mt-0.5 size-4 accent-primary" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
             <span>
-              The {picked.length} original releases will be removed and their songs moved into the new {kind}. Plays and playlists are kept. This cannot be undone.
+              The {picked.length} original releases{base ? ", this one included," : ""} will be removed and their songs moved into the new {kind}. Plays and playlists are kept{base ? ", but old links to this release stop working" : ""}. This cannot be undone.
             </span>
           </label>
         </>

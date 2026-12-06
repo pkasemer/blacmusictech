@@ -82,7 +82,7 @@ function Review({ r, onDecided, onReload }: { r: ReviewDetail; onDecided: (d: Re
         actions={
           r.status === "pending" ? (
             <>
-              <Button onClick={() => setDlg("reject")} className="text-danger-ink">
+              <Button onClick={() => setDlg("reject")}>
                 Reject
               </Button>
               <Button variant="primary" onClick={() => setDlg("approve")} disabled={!!unapproved}>

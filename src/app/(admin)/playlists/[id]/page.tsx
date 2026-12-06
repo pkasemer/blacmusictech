@@ -11,8 +11,8 @@ import { usePageTitle } from "@/components/page-meta";
 import { PlayButton, usePlayer } from "@/components/Player";
 import { SectionsCard } from "@/components/SectionsCard";
 import { useToast } from "@/components/Shell";
-import { Badge, Button, Empty, ErrorBox, Field, IconButton, Input, Loading, SearchField, Textarea } from "@/components/ui";
-import { InspectorSection, Workspace } from "@/components/Workspace";
+import { Badge, Button, Card, Empty, ErrorBox, Field, IconButton, Input, Loading, SearchField, Textarea } from "@/components/ui";
+import { Workspace } from "@/components/Workspace";
 import { api, ApiError } from "@/lib/api";
 import { editorialMessage } from "@/lib/editorial";
 import { fmtDuration } from "@/lib/format";
@@ -199,41 +199,6 @@ function Editor({ p, id, reload }: { p: PlaylistDetail; id: string; reload: () =
       <Workspace
         leftTitle="Library"
         left={<TrackPicker onAdd={(t) => setRows((c) => [...c, { key: `new-${t.id}-${c.length}`, trackId: t.id, title: t.title, artistName: t.artistName ?? "", durationMs: t.durationMs, public: true }])} />}
-        rightTitle="Inspector"
-        right={
-          <>
-            <InspectorSection title="Cover">
-              <CoverUpload target={`/playlists/${id}`} coverUrl={p.coverUrl} onChanged={reload} />
-              {!p.coverUrl && <p className="mt-3 text-[11px] text-warning-ink">Every editorial playlist needs a cover before it goes live in the app.</p>}
-            </InspectorSection>
-            <InspectorSection title="Details">
-              <div className="space-y-3">
-                <Field label="Name" htmlFor={idN}>
-                  <Input id={idN} value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />
-                </Field>
-                <Field label="Description" htmlFor={idD}>
-                  <Textarea id={idD} rows={3} maxLength={500} value={description} onChange={(e) => setDescription(e.target.value)} />
-                </Field>
-                <Button variant="primary" small disabled={!metaDirty || saving || !name.trim()} onClick={saveMeta}>
-                  Save details
-                </Button>
-              </div>
-            </InspectorSection>
-            <InspectorSection title="Sections">
-              <SectionsCard playlistId={id} onChanged={reload} />
-            </InspectorSection>
-            <InspectorSection title="Summary" defaultOpen={false}>
-              <dl className="grid grid-cols-[6rem_1fr] gap-y-1.5 text-sm">
-                <dt className="text-muted">Tracks</dt>
-                <dd>{rows.length}</dd>
-                <dt className="text-muted">Playable</dt>
-                <dd>{publicCount}</dd>
-                <dt className="text-muted">Length</dt>
-                <dd className="tabular-nums">{fmtDuration(totalMs)}</dd>
-              </dl>
-            </InspectorSection>
-          </>
-        }
         header={
           <div className="flex flex-wrap items-center gap-3">
             <div className="min-w-0">
@@ -265,19 +230,44 @@ function Editor({ p, id, reload }: { p: PlaylistDetail; id: string; reload: () =
                   Publish
                 </Button>
               )}
-              <Button variant="ghost" className="text-danger-ink hover:bg-danger/10 hover:text-danger-ink" onClick={() => setDlg("delete")}>
+              <Button variant="ghost" onClick={() => setDlg("delete")}>
                 <ITrash size={14} /> Delete
               </Button>
             </div>
           </div>
         }
       >
+        <Card title="Cover and details" className="mb-4">
+          <div className="flex flex-wrap gap-x-6 gap-y-4">
+            <div className="min-w-0 flex-1 basis-72">
+              <CoverUpload target={`/playlists/${id}`} coverUrl={p.coverUrl} onChanged={reload} />
+              {!p.coverUrl && <p className="mt-3 text-xs text-warning-ink">Every editorial playlist needs a cover before it goes live in the app.</p>}
+            </div>
+            <div className="min-w-0 flex-[2] basis-80 space-y-3">
+              <Field label="Name" htmlFor={idN}>
+                <Input id={idN} value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />
+              </Field>
+              <Field label="Description" htmlFor={idD}>
+                <Textarea id={idD} rows={3} maxLength={500} value={description} onChange={(e) => setDescription(e.target.value)} />
+              </Field>
+              <Button variant="primary" small disabled={!metaDirty || saving || !name.trim()} onClick={saveMeta}>
+                Save details
+              </Button>
+            </div>
+          </div>
+          <div className="mt-4 border-t border-line pt-3">
+            <h3 className="mb-2 text-sm font-semibold">Sections</h3>
+            <SectionsCard playlistId={id} onChanged={reload} />
+          </div>
+        </Card>
+
         <div className="rounded-card border border-line bg-panel">
           <div className="flex h-11 items-center justify-between gap-3 border-b border-line px-4">
             <h2 className="flex items-center gap-2 text-lg font-semibold">
               <IPlaylist size={16} className="text-muted" /> Tracks
               <span className="text-xs font-normal text-muted">
                 {rows.length} · {fmtDuration(totalMs)}
+                {publicCount < rows.length ? ` · ${publicCount} playable` : ""}
               </span>
             </h2>
             <Button variant="primary" small disabled={!orderDirty || saving} onClick={saveTracks}>

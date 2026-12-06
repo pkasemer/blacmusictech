@@ -118,7 +118,7 @@ export default function ImportsPage() {
   const unfinishedCount = queue.running.length + queue.queued.length + queue.awaitingFiles.length;
 
   const cancelButton = (j: ImportJob) => (
-    <Button small variant="ghost" className="text-danger-ink hover:bg-danger/10 hover:text-danger-ink" onClick={() => setCancelling(j)}>
+    <Button small variant="ghost" onClick={() => setCancelling(j)}>
       Cancel
     </Button>
   );

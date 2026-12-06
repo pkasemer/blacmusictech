@@ -32,12 +32,12 @@
   --color-line: #e5e5e9;
 
   /* accents: interaction, status, category */
-  --color-primary: #1688f8;
-  --color-primary-dark: #0f73db;
-  --color-primary-soft: #e8f3fe;
-  --color-primary-ink: #0b5fb8;
-  --color-brand: #1688f8; /* legacy name used across the pages: the primary action colour */
-  --color-brand-dark: #0f73db;
+  --color-primary: #19191d; /* monochrome: actions and selection are ink, colour is for status */
+  --color-primary-dark: #000000;
+  --color-primary-soft: #efeff1;
+  --color-primary-ink: #19191d;
+  --color-brand: #19191d; /* legacy name used across the pages: the primary action colour */
+  --color-brand-dark: #000000;
   --color-accent: #fe5f1e;
   --color-success: #16a36a;
   --color-success-ink: #0f7a4f;

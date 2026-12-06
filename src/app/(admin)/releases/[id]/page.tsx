@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useId, useState } from "react";
 import { VisibilityBadge } from "@/components/badges";
+import { CombineDialog } from "@/components/CombineReleases";
 import { CoverUpload } from "@/components/CoverUpload";
 import { FeaturedArtistsCard } from "@/components/FeaturedArtists";
 import { MakeSingleDialog } from "@/components/MakeSingle";
@@ -140,7 +141,7 @@ function TrackEditor({ t, releaseId, artist, first, last, onMove, onChanged, onS
             Make single
           </Button>
         )}
-        <IconButton small label={`Delete ${t.title}`} onClick={() => setDel(true)} className="text-danger-ink hover:bg-danger/10">
+        <IconButton small label={`Delete ${t.title}`} onClick={() => setDel(true)}>
           <ITrash size={14} />
         </IconButton>
       </div>
@@ -241,6 +242,7 @@ export default function ReleasePage() {
   const [dlg, setDlg] = useState<"takedown" | "restore" | "delete" | "publish" | "unpublish" | null>(null);
   const [moving, setMoving] = useState(false);
   const [single, setSingle] = useState<TrackRow | null>(null);
+  const [adding, setAdding] = useState(false);
   const [guestChanges, setGuestChanges] = useState(0);
   const r = q.data;
   usePageTitle(r?.title, "release");
@@ -249,6 +251,8 @@ export default function ReleasePage() {
 
   const tracks = [...r.tracks].sort((a, b) => (a.trackNumber ?? 999) - (b.trackNumber ?? 999));
   const live = r.visibility === "public" || r.visibility === "scheduled";
+  const canAdd = !r.takenDown && !r.artist?.banned && tracks.length > 0;
+  const addLabel = r.type === "album" ? "Add releases" : "Make album";
 
   async function move(i: number, dir: -1 | 1) {
     const j = i + dir;
@@ -290,6 +294,7 @@ export default function ReleasePage() {
                 {r.visibility === "scheduled" ? "Reschedule" : "Publish"}
               </Button>
             )}
+            {canAdd && <Button onClick={() => setAdding(true)}>{addLabel}</Button>}
             {r.takenDown && (
               <Button onClick={() => setDlg("restore")} disabled={r.takedown?.byBan}>
                 Restore
@@ -380,6 +385,18 @@ export default function ReleasePage() {
         )}
       </div>
 
+      <CombineDialog
+        open={adding}
+        artistId={r.artistId}
+        artistName={r.artistName}
+        base={r}
+        onClose={() => setAdding(false)}
+        onDone={(releaseId, note) => {
+          setAdding(false);
+          toast(note ?? "Done", note ? "error" : undefined);
+          router.push(`/releases/${releaseId}`);
+        }}
+      />
       <MakeSingleDialog
         track={single}
         from={r}

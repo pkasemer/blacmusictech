@@ -6,6 +6,7 @@ import { useState } from "react";
 import { Badge, Empty, ErrorBox, Input, Loading, PageHeader, Pagination, Select, Table, Td, Th } from "@/components/ui";
 import { qs } from "@/lib/api";
 import { fmtDate } from "@/lib/format";
+import { platformLabel, seenOn } from "@/lib/platform";
 import type { UserList } from "@/lib/types";
 import { useApi, useDebounced } from "@/lib/useApi";
 
@@ -19,6 +20,9 @@ export default function UsersPage() {
   const [offset, setOffset] = useState(0);
   const term = useDebounced(q);
   const list = useApi<UserList>(`/users${qs({ q: term, status, role, limit: LIMIT, offset })}`);
+
+  // an older server says nothing about phones: leave the column out
+  const phones = !!list.data?.users.some((u) => u.joinedOn !== undefined);
 
   return (
     <>
@@ -58,6 +62,7 @@ export default function UsersPage() {
                 <Th>Role</Th>
                 <Th>Status</Th>
                 <Th>Joined</Th>
+                {phones && <Th>Phone</Th>}
               </tr>
             </thead>
             <tbody>
@@ -78,6 +83,12 @@ export default function UsersPage() {
                     </div>
                   </Td>
                   <Td className="text-muted">{fmtDate(u.createdAt)}</Td>
+                  {phones && (
+                    <Td>
+                      <div className="whitespace-nowrap">{u.joinedOn ? <Badge tone="gray">Joined on {platformLabel(u.joinedOn)}</Badge> : <span className="text-muted">Join phone unknown</span>}</div>
+                      {!!u.platforms?.length && <div className="mt-0.5 text-xs text-muted">Seen on {seenOn(u.platforms)}</div>}
+                    </Td>
+                  )}
                 </tr>
               ))}
             </tbody>

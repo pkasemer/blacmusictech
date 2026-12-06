@@ -11,6 +11,7 @@ import { useToast } from "@/components/Shell";
 import { Badge, Button, Card, ErrorBox, KV, Loading, PageHeader } from "@/components/ui";
 import { api } from "@/lib/api";
 import { fmtBytes, fmtDate, fmtDateTime } from "@/lib/format";
+import { platformLabel, sourceLabel } from "@/lib/platform";
 import type { UserDeletionPreview, UserDetail } from "@/lib/types";
 import { useApi } from "@/lib/useApi";
 
@@ -62,7 +63,8 @@ export default function UserPage() {
       />
       {u.ban && (
         <div role="status" className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
-          <strong>Banned</strong> on {fmtDateTime(u.ban.at)}. Reason: {u.ban.reason}
+          <strong>Banned</strong> on {fmtDateTime(u.ban.at)}. Team reason: {u.ban.reason}
+          {u.ban.publicReason !== undefined && <div className="mt-1 whitespace-pre-wrap break-words">{u.ban.publicReason ? `Shown to the user: ${u.ban.publicReason}` : "Nothing about the reason is shown to the user."}</div>}
         </div>
       )}
       <div className="grid gap-4 lg:grid-cols-2">
@@ -73,6 +75,7 @@ export default function UserPage() {
               ["Email", <>{u.email} {u.emailVerified ? <Badge tone="green">verified</Badge> : <Badge tone="amber">not verified</Badge>}</>],
               ["Sign-in methods", Object.entries(u.signIn).filter(([, on]) => on).map(([k]) => k).join(", ") || "–"],
               ["Joined", fmtDate(u.createdAt)],
+              ...(u.joinedOn !== undefined ? [["Joined with", platformLabel(u.joinedOn)] as [string, string]] : []),
               ["Last seen", fmtDateTime(u.lastSeenAt)],
               ["Push notifications", u.pushEnabled ? "On" : "Off"],
             ]}
@@ -107,6 +110,27 @@ export default function UserPage() {
           />
         </Card>
       </div>
+      {u.devices && (
+        <div className="mt-4">
+          <Card title="Phones seen">
+            {u.devices.length === 0 ? (
+              <p className="text-sm text-muted">No phone has been seen for this account yet.</p>
+            ) : (
+              <ul className="divide-y divide-line text-sm">
+                {u.devices.map((d, i) => (
+                  <li key={i} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
+                    <span className="font-medium">{platformLabel(d.platform)}</span>
+                    {d.deviceName && <span className="break-words">{d.deviceName}</span>}
+                    <span className="text-xs text-muted">{sourceLabel(d.source)}</span>
+                    <span className="ml-auto text-xs text-muted">Last seen {fmtDateTime(d.lastSeenAt)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className="mt-2 text-xs text-muted">These are phones seen since, which may differ from the one the account was made with. &quot;Unknown&quot; means the app did not say when they joined.</p>
+          </Card>
+        </div>
+      )}
       <div className="mt-4">
         <PreferenceCard key={u.id} userId={u.id} name={u.displayName} />
       </div>
@@ -123,10 +147,12 @@ export default function UserPage() {
           </>
         }
         confirmLabel="Ban user"
+        reasonLabel="Reason (only your team sees this)"
+        shown={{ label: "Reason shown to the user (optional)", hint: "They can read this when they ask for a review. Leave empty to show no details." }}
         danger
         onClose={() => setDlg(null)}
-        onSubmit={async (reason) => {
-          await api(`/users/${u.id}/ban`, { method: "POST", body: { reason } });
+        onSubmit={async (reason, publicReason) => {
+          await api(`/users/${u.id}/ban`, { method: "POST", body: { reason, ...(publicReason ? { publicReason } : {}) } });
           toast("User banned");
           q.reload();
         }}

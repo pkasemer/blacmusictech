@@ -6,7 +6,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "rea
 import { api, qs } from "@/lib/api";
 import { PAGES } from "@/lib/breadcrumbs";
 import type { ArtistList, PlaylistList, ReleaseList, UserList } from "@/lib/types";
-import { ICheck, IStar, IActivity, IFolder, IServer, IImport, IKey, IAlert, IArrowDown, IArrowUp, IDashboard, IDisc, IEnter, IKeyboard, ILayers, ILogOut, IMic, IPlaylist, IPlus, IScroll, ISearch, IShield, ITrend, IUsers } from "./icons";
+import { ICheck, IStar, IActivity, IFolder, IServer, IImport, IKey, IAlert, IArrowDown, IArrowUp, IDashboard, IDisc, IEnter, IKeyboard, ILayers, ILogOut, IMic, IPlaylist, IPlus, IScroll, ISearch, IShield, ITrend, IUsers, IMail } from "./icons";
 import { Kbd } from "./ui";
 
 interface Item {
@@ -36,6 +36,8 @@ const PAGE_ICON: Record<string, ReactNode> = {
   "/featured": <IStar />,
   "/metadata": <ICheck />,
   "/reviews": <ICheck />,
+  "/sweepers": <IDisc />,
+  "/enquiries": <IMail />,
 };
 
 export function CommandPalette({ open, onClose, onShortcuts, onSignOut }: { open: boolean; onClose: () => void; onShortcuts: () => void; onSignOut: () => void }) {

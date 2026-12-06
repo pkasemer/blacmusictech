@@ -122,10 +122,12 @@ energy, danceability and instrumentation are fixed. Against a server without the
 Genre names are at most 40 characters. A switched-off genre is kept where it is already used but is not sent again
 (`usableGenre`): songs added to such a release get no genre.
 
-Bulk changes: tick tracks on a release page or in a review queue (that page of the list only), then **Add or replace
-metadata** (languages, genres, regions) or **Verify**. Only ticked categories change, and **Add** never overwrites. The Backend
-previews every track first; nothing is applied until confirmed, and a track edited in between stops the whole apply. Albums are
-never applied to their tracks automatically.
+Bulk changes: tick tracks on a release page or in a review queue, then **Add or replace metadata** (languages, genres, regions)
+or **Verify**. A review queue shows 25, 50 or 100 per page; ticks are kept across pages, and **Select all** takes the whole
+filtered queue (up to 1000). Only ticked categories change, and **Add** never overwrites. The Backend previews every track first;
+nothing is applied until confirmed. It takes 100 tracks per request, so more are sent in batches: a track edited in between
+stops its batch and those after it, and the dialog says how many were already changed. Albums are never applied to their tracks
+automatically.
 
 Review: in the editor, **Save and submit for review**, then verify or reject chosen values (a rejection needs a reason; values
 stay recorded). `/metadata` has the review queues; the release list shows progress and filters by metadata status, tracks
@@ -152,9 +154,31 @@ Each track on a release has a **Lyrics** button (also on its metadata page). A l
 
 **Reviews** (sidebar, with the number waiting; `G` then `W`) is the queue of artists' new releases and of changes to live ones, oldest first. A review shows the cover, details, every track with audio, lyrics, credits and, for changes, current and proposed values side by side. Approve, or reject with a reason the artist reads. A decision carries the revision that was on screen, so one on a withdrawn or since-changed submission is refused. New artist profiles and changes to an artist's name, picture or bio are in the same queue; a release cannot be approved before its artist's profile. Needs the Backend's review routes (migrations `0042` and `0043`).
 
+## Enquiries and job applications
+
+**Enquiries** lists what people send through the website, with a count of new ones in the menu. Filter by New, Open or Closed and by topic, or search name, email and message. A message page shows the full text, a reply-by-email button, phone and work link, the status, a team note and delete. Everything in a message is typed by strangers, so it is shown as plain text and only ordinary web addresses become links. Needs the Backend's `inquiries` routes; on an older server the page says so.
+
+## Artwork, release pages and adding to an album
+
+Both release lists show each release's artwork; select it (or **Add**) to upload, replace or remove the cover there. An artist's releases are shown 10 to a page. A release page has **Make album** (a single) or **Add releases** (an album): pick the artist's other releases and they are combined with it. This uses the Backend's combine route, which creates a new release and removes the originals, so the album's link changes; its title, cover, date and state are kept unless changed, and the description is copied over.
+
+On the artist page, **All / Drafts / Scheduled / Public** (with counts), a title search, a type filter and 10 to 100 per page cover all of the artist's releases. Ticks stay while filtering and paging; **Select all** takes every match. Public releases can be ticked to make an album or EP (2 to 50); only unpublished ones can be published.
+
+## Sweepers
+
+**Sweepers** (sidebar; `G` then `E`) manages the short audio the app plays between songs: how often (every N songs, 0 = off), upload (up to about 1.9 MB, 60 s), preview, rename, switch on/off and delete. Switched-on ones play in the order listed. Uploads go through `/api/sweepers` byte for byte (the general proxy only passes JSON), and previews through `/api/sweepers/{id}/audio`, so the media policy needs no new host. Needs the Backend's admin sweeper routes.
+
 ## Featured artists
 
 On a release page, **Featured artists** adds an existing Blac artist as a guest on every song or on one song, and removes them. Only features added here link to the guest's profile in the app; a name the release's own artist typed shows as text, and **Link profile** turns it into a linked one. Needs the Backend's `featured-artists` routes (migration `0040`); on an older server the card says so.
+
+## Suspension reasons and appeals
+
+Banning a user takes a team reason and, optionally, a separate reason shown to the person. Their request for a review arrives in **Enquiries** as an appeal, with a link to the account; unbanning is done there. Needs the Backend appeal changes.
+
+## Android or iPhone
+
+**Users** shows what each account joined with, when the app said so, and which phones it has been seen on. The two are kept apart: accounts made before the app sends this show the join phone as unknown. Needs the Backend platform fields; on an older server the column and card are left out.
 
 ## User preference graph
 

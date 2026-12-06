@@ -3,7 +3,7 @@
 
 export interface Readiness {
   algorithm: string;
-  songs: { playable: number; withGenre: number; withVerifiedLanguage: number; withVerifiedRegion: number; withVerifiedCulture: number; withVerifiedSound: number };
+  songs: { playable: number; withGenre: number; withVerifiedLanguage: number; withVerifiedRegion: number; withVerifiedCulture: number; withVerifiedSound: number; withTempo?: number; waitingForTempo?: number };
   listeners: { counted: number; withChoices: number; heardTenSongs: number; leftOut: number };
 }
 
@@ -66,6 +66,7 @@ const REASONS: Record<string, string> = {
   region_you_play: "Region they play",
   ugandan_region: "Ugandan region",
   similar_sound: "Sound they like",
+  tempo_you_play: "Tempo they play",
   popular_now: "Popular now",
   new_release: "Recently released or added",
   liked: "Liked or saved",
@@ -79,6 +80,7 @@ const REASONS: Record<string, string> = {
   same_culture: "Same culture as the start",
   same_region: "Same region as the start",
   same_sound: "Sound like the start",
+  similar_tempo: "Tempo like the start",
 };
 
 const PARTS: Record<string, string> = {
@@ -87,6 +89,7 @@ const PARTS: Record<string, string> = {
   language: "Language",
   region: "Region",
   sound: "Sound",
+  tempo: "Tempo",
   popularity: "Popularity",
   quality: "Finished against skipped",
   fresh: "Newness",
@@ -141,6 +144,8 @@ export function coverage(songs: Readiness["songs"]): Coverage[] {
     row("region", "Verified region", songs.withVerifiedRegion, "/metadata"),
     row("culture", "Verified culture", songs.withVerifiedCulture, "/metadata"),
     row("sound", "Verified mood, energy or instruments", songs.withVerifiedSound),
+    // absent from a server that does not measure tempo
+    ...(songs.withTempo === undefined ? [] : [row("tempo", "Tempo", songs.withTempo)]),
   ];
 }
 
@@ -160,6 +165,8 @@ export function gaps(songs: Readiness["songs"]): string[] {
   if (few(songs.withVerifiedLanguage)) out.push(`Listeners' language choices can only affect ${songs.withVerifiedLanguage} of ${songs.playable} songs.`);
   if (few(songs.withVerifiedRegion)) out.push(`Their region choices can only affect ${songs.withVerifiedRegion} of ${songs.playable} songs.`);
   const noGenre = songs.playable - songs.withGenre;
+  const waiting = songs.waitingForTempo ?? 0;
+  if (waiting > 0) out.push(`${waiting} ${waiting === 1 ? "song is" : "songs are"} still waiting for the server to measure ${waiting === 1 ? "its" : "their"} tempo.`);
   if (noGenre > 0) out.push(`${noGenre} ${noGenre === 1 ? "song has" : "songs have"} no genre: a mix from one stays with the same artist, or songs sharing verified details.`);
   return out;
 }

@@ -1,3 +1,5 @@
+import type { Device, Platform } from "./platform";
+
 // The admin API contract as the site uses it. Source of truth: the Backend session's backend-api-admin.md
 // (shapes below follow admin-site-endpoint-requests.md and are corrected when the Backend publishes them).
 
@@ -7,7 +9,10 @@ export interface Paged {
 
 export interface BanInfo {
   at: string;
+  /** the team's own */
   reason: string;
+  /** the only text the banned person sees, "" for none. Absent on a server without it. */
+  publicReason?: string;
   by?: { id: string; email: string } | string | null;
 }
 
@@ -21,6 +26,10 @@ export interface UserRow {
   banned: boolean;
   hasArtist: boolean;
   createdAt: string;
+  /** what the account was made with; null when the app did not say. Absent on a server without it. */
+  joinedOn?: Platform | null;
+  /** every platform the account is known on */
+  platforms?: Platform[];
 }
 export interface UserList extends Paged {
   users: UserRow[];
@@ -34,6 +43,8 @@ export interface UserDetail extends UserRow {
   counts: { playlists: number; followedArtists: number; savedItems: number };
   lastSeenAt: string | null;
   pushEnabled: boolean;
+  /** newest first; absent on a server without it */
+  devices?: Device[];
 }
 export interface UserDeletionPreview {
   /** returnsToCatalog: an artist this user was given; it survives the deletion */

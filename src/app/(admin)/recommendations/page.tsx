@@ -66,6 +66,7 @@ function ReadinessSection() {
         </ul>
         <p className="mt-4 text-xs text-muted">
           Language, region, culture and sound count only once verified. Genre counts as uploaded unless it is rejected. Add only what you know; nothing is worked out from the artist.
+          {songs.withTempo !== undefined && " Tempo is estimated from the audio; correct it on a song's metadata page."}
         </p>
       </Card>
     </>
@@ -151,10 +152,11 @@ export default function RecommendationsPage() {
             <li>What the listener chose at set-up, and the artists they follow.</li>
             <li>What they finish, replay, skip, like, save and add to playlists.</li>
             <li>The song&apos;s genre and its verified details. A mix never leaves the starting song&apos;s genre family.</li>
+            <li>The song&apos;s tempo, estimated from its audio or set by the team.</li>
             <li>How songs do with listeners as a whole, with staff and test accounts left out.</li>
             <li>Their discovery mode sets how many places go to artists new to them. One artist cannot fill a list.</li>
           </ul>
-          <p className="mt-3 text-xs text-muted">It does not compare similar listeners or analyse the audio.</p>
+          <p className="mt-3 text-xs text-muted">It does not compare similar listeners. Tempo is the only thing it takes from the audio.</p>
         </Card>
         <Card title="Why would someone get a song?">
           <p className="text-sm text-muted">

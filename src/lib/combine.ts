@@ -7,6 +7,14 @@ export const combinable = (r: Pick<ReleaseRow, "takenDown" | "trackCount">) => !
 /** The app calls an album of up to 6 songs an EP; the Backend decides this from the number of songs. */
 export const albumKind = (songs: number) => (songs <= 6 ? "EP" : "album");
 
+/** Adding to a release keeps its own state: adding a draft must not take a live album offline. */
+export function baseVisibility(base: { visibility: Visibility }): "draft" | "public" {
+  return base.visibility === "public" ? "public" : "draft";
+}
+
+/** What can be added to a release: the artist's other releases that have a finished song and were not taken down. */
+export const addable = (rows: ReleaseRow[], baseId?: string) => rows.filter((r) => r.id !== baseId && combinable(r));
+
 /** Keeps the order the admin made, drops songs no longer picked, and adds newly picked ones at the end. */
 export function keepOrder(order: string[], present: string[]): string[] {
   const kept = order.filter((id) => present.includes(id));

@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import { api, ApiError } from "@/lib/api";
-import { VERIFY_CATEGORIES, buildChanges, bulkError, emptyForm, skipReason, valueName, versionsOf, type BulkAnswer, type BulkForm, type BulkMode, type VerifyCategory } from "@/lib/bulkMetadata";
+import { VERIFY_CATEGORIES, batches, buildChanges, bulkError, emptyForm, merged, skipReason, valueName, versionsOf, type BulkAnswer, type BulkForm, type BulkMode, type VerifyCategory } from "@/lib/bulkMetadata";
 import { offered, termLabel, type Taxonomy } from "@/lib/metadata";
 import { Modal } from "./Dialogs";
 import { MultiSelect, type Option } from "./MultiSelect";
@@ -10,12 +10,12 @@ import { useToast } from "./Shell";
 import { Badge, Button, ErrorBox, Select } from "./ui";
 
 /** Appears once tracks are ticked. */
-export function BulkBar({ count, onChange, onVerify, onClear }: { count: number; onChange: () => void; onVerify: () => void; onClear: () => void }) {
+export function BulkBar({ count, elsewhere = 0, onChange, onVerify, onClear }: { count: number; /** ticked tracks that are not on this page */ elsewhere?: number; onChange: () => void; onVerify: () => void; onClear: () => void }) {
   if (count === 0) return null;
   return (
-    <div role="region" aria-label="Selected tracks" className="mb-3 flex flex-wrap items-center gap-2 rounded-control border border-primary/30 bg-primary-soft px-3 py-2 text-sm">
+    <div role="region" aria-label="Selected tracks" className="sticky top-0 z-10 mb-3 flex flex-wrap items-center gap-2 rounded-control border border-primary/30 bg-primary-soft px-3 py-2 text-sm">
       <span className="font-medium" aria-live="polite">
-        {count} track{count === 1 ? "" : "s"} selected
+        {count} track{count === 1 ? "" : "s"} selected{elsewhere ? ` (${elsewhere} not on this page)` : ""}
       </span>
       <div className="ml-auto flex flex-wrap gap-2">
         <Button small onClick={onClear}>
@@ -34,16 +34,16 @@ export function BulkBar({ count, onChange, onVerify, onClear }: { count: number;
 
 export type BulkKind = "change" | "verify";
 
-export function BulkDialog({ kind, trackIds, tax, onClose, onApplied }: { kind: BulkKind | null; trackIds: string[]; tax: Taxonomy; onClose: () => void; onApplied: () => void }) {
+export function BulkDialog({ kind, trackIds, tax, onClose, onApplied, onPartly }: { kind: BulkKind | null; trackIds: string[]; tax: Taxonomy; onClose: () => void; onApplied: () => void; /** some batches were applied before one failed */ onPartly: () => void }) {
   return (
     <Modal open={!!kind} title={kind === "verify" ? `Verify metadata of ${trackIds.length} tracks` : `Change metadata of ${trackIds.length} tracks`} onClose={onClose} wide>
-      {kind && <Steps kind={kind} trackIds={trackIds} tax={tax} onClose={onClose} onApplied={onApplied} />}
+      {kind && <Steps kind={kind} trackIds={trackIds} tax={tax} onClose={onClose} onApplied={onApplied} onPartly={onPartly} />}
     </Modal>
   );
 }
 
 /** Choose, see exactly what would happen to each track, then apply that and nothing else. */
-function Steps({ kind, trackIds, tax, onClose, onApplied }: { kind: BulkKind; trackIds: string[]; tax: Taxonomy; onClose: () => void; onApplied: () => void }) {
+function Steps({ kind, trackIds, tax, onClose, onApplied, onPartly }: { kind: BulkKind; trackIds: string[]; tax: Taxonomy; onClose: () => void; onApplied: () => void; onPartly: () => void }) {
   const toast = useToast();
   // fixed while the dialog is open: what is previewed is what is applied
   const [ids] = useState(trackIds);
@@ -52,6 +52,7 @@ function Steps({ kind, trackIds, tax, onClose, onApplied }: { kind: BulkKind; tr
   const [preview, setPreview] = useState<BulkAnswer | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [sent, setSent] = useState(0);
   const changes = buildChanges(form);
   const ready = kind === "verify" ? categories.length > 0 : !!changes;
   const path = kind === "verify" ? "/metadata/bulk-verify" : "/metadata/bulk";
@@ -60,8 +61,14 @@ function Steps({ kind, trackIds, tax, onClose, onApplied }: { kind: BulkKind; tr
   async function send(dryRun: boolean) {
     setBusy(true);
     setError("");
+    setSent(0);
+    const answers: BulkAnswer[] = [];
     try {
-      const answer = await api<BulkAnswer>(path, { method: "POST", body: { trackIds: ids, dryRun, ...what, ...(dryRun ? {} : { versions: versionsOf(preview!) }) } });
+      for (const group of batches(ids)) {
+        answers.push(await api<BulkAnswer>(path, { method: "POST", body: { trackIds: group, dryRun, ...what, ...(dryRun ? {} : { versions: versionsOf(preview!, group) }) } }));
+        setSent((n) => n + group.length);
+      }
+      const answer = merged(answers);
       if (dryRun) setPreview(answer);
       else {
         toast(`${kind === "verify" ? "Verified" : "Updated"} ${answer.changed} track${answer.changed === 1 ? "" : "s"}`);
@@ -70,12 +77,19 @@ function Steps({ kind, trackIds, tax, onClose, onApplied }: { kind: BulkKind; tr
       }
     } catch (e) {
       const err = e instanceof ApiError ? e : new ApiError(0, "error", "Something went wrong.");
-      setError(bulkError(err.code, err.status, err.message));
-      if (err.code === "stale_version") setPreview(null);
+      if (!dryRun && answers.length > 0) {
+        setError(`Stopped part way: ${merged(answers).changed} tracks were changed and the rest were not. Preview again to finish them.`);
+        setPreview(null);
+        onPartly();
+      } else {
+        setError(bulkError(err.code, err.status, err.message));
+        if (err.code === "stale_version") setPreview(null);
+      }
     } finally {
       setBusy(false);
     }
   }
+  const progress = ids.length > 100 ? ` ${sent} of ${ids.length}` : "";
 
   return (
     <div className="space-y-4">
@@ -140,12 +154,12 @@ function Steps({ kind, trackIds, tax, onClose, onApplied }: { kind: BulkKind; tr
               Back
             </Button>
             <Button variant="primary" disabled={busy || preview.changed === 0} onClick={() => void send(false)}>
-              {busy ? "Applying…" : `${kind === "verify" ? "Verify" : "Apply to"} ${preview.changed} track${preview.changed === 1 ? "" : "s"}`}
+              {busy ? `Applying…${progress}` : `${kind === "verify" ? "Verify" : "Apply to"} ${preview.changed} track${preview.changed === 1 ? "" : "s"}`}
             </Button>
           </>
         ) : (
           <Button variant="primary" disabled={!ready || busy} onClick={() => void send(true)}>
-            {busy ? "Checking…" : "Preview"}
+            {busy ? `Checking…${progress}` : "Preview"}
           </Button>
         )}
       </div>

@@ -8,6 +8,7 @@ import { IPlus } from "@/components/icons";
 import { NewArtistForm } from "@/components/NewArtistForm";
 import { useToast } from "@/components/Shell";
 import { VerificationBadge } from "@/components/badges";
+import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { Badge, Button, Empty, ErrorBox, Input, Loading, PageHeader, Pagination, Select, Table, Td, Th } from "@/components/ui";
 import { qs } from "@/lib/api";
 import { fmtDate, fmtNum } from "@/lib/format";
@@ -97,6 +98,7 @@ export default function ArtistsPage() {
                     <Link href={`/artists/${a.id}`} className="font-medium hover:underline">
                       {a.name}
                     </Link>
+                    {a.verification === "verified" && <VerifiedBadge size={15} className="ml-1" />}
                     <div className="text-xs text-muted">{a.ownerEmail ?? "Catalog artist (no account)"}</div>
                   </Td>
                   <Td>

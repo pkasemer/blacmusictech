@@ -47,7 +47,7 @@ export function SectionsCard({ playlistId, onChanged }: { playlistId: string; on
   }
 
   return (
-    <ul className="space-y-1.5">
+    <ul className="flex flex-wrap gap-x-6 gap-y-2">
       {groups.map((g) => (
         <li key={g.id}>
           <label className="flex items-center gap-2 text-sm">

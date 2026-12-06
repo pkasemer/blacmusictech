@@ -180,7 +180,7 @@ export default function ApiKeysPage() {
                     </Td>
                     <Td className="text-right">
                       {!k.revokedAt && (
-                        <Button small variant="ghost" className="text-danger-ink hover:bg-danger/10 hover:text-danger-ink" aria-label={`Revoke ${k.name}`} onClick={() => setRevoking(k)}>
+                        <Button small variant="ghost" aria-label={`Revoke ${k.name}`} onClick={() => setRevoking(k)}>
                           Revoke
                         </Button>
                       )}

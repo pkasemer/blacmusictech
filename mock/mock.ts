@@ -18,7 +18,7 @@ interface User {
   role: "user" | "admin";
   emailVerified: boolean;
   createdAt: string;
-  ban: { at: string; reason: string; by: string } | null;
+  ban: { at: string; reason: string; by: string; publicReason?: string } | null;
   methods: string[];
   lastSeenAt?: string;
 }
@@ -35,7 +35,7 @@ interface Artist {
   verificationNote: string;
   requestedAt?: string;
   flagged: boolean;
-  ban: { at: string; reason: string; by: string } | null;
+  ban: { at: string; reason: string; by: string; publicReason?: string } | null;
   followerCount: number;
   createdAt: string;
   quotaBytes: number;
@@ -347,6 +347,18 @@ export function createMock(opts: MockOptions = {}): Mock {
   };
   const featured: string[] = [];
   const lyrics = new Map<string, Lyrics>();
+  const TOPICS = [["general", "General"], ["listening", "Listening"], ["artist", "Artists"], ["distribution", "Distribution"], ["production", "Production"], ["career_audio_engineer", "Job: Audio engineer"], ["career_translator", "Job: Translator"], ["career_content_creator", "Job: Content creator"], ["ban_appeal", "Appeal against a suspension"]].map(([id, label]) => ({ id: id!, label: label! }));
+  const inquiry = (id: string, topic: string, name: string, email: string, message: string, status: string, ago: number, extra: { phone?: string; link?: string } = {}) => ({ id, topic, topicLabel: TOPICS.find((t) => t.id === topic)!.label, name, email, message, status, phone: extra.phone ?? "", link: extra.link ?? "", note: "", handledBy: "", createdAt: new Date(Date.now() - ago).toISOString(), updatedAt: new Date(Date.now() - ago).toISOString(), userId: "" });
+  const inquiries = [
+    inquiry("inq_job", "career_audio_engineer", "Grace Akello", "grace@example.com", "Hello,\n\nI would like to apply to be an audio engineer. I have mixed for two studios in Gulu.\n\nGrace", "new", 3_600_000, { phone: "+256 700 123456", link: "https://example.com/grace/portfolio" }),
+    inquiry("inq_gen", "general", "Okello <b>James</b>", "james@example.com", "<script>alert(1)</script> How do I add my music?", "new", 7_200_000, { link: "javascript:alert(1)" }),
+    { ...inquiry("inq_appeal", "ban_appeal", "Banned Listener", "banned@example.com", "Please look again. The uploads were my own songs.", "closed", 90_000), userId: "usr_listener" },
+    inquiry("inq_old", "distribution", "Sarah", "sarah@example.com", "Can you distribute our choir's album?", "closed", 172_800_000),
+  ];
+  // one account that said what it joined with, the rest unknown with or without a phone seen
+  const phonesOf = (id: string): { joinedOn: "ios" | "android" | null; platforms: ("ios" | "android")[] } => (id === "usr_listener" ? { joinedOn: "android", platforms: ["android", "ios"] } : { joinedOn: null, platforms: id.endsWith("3") ? ["ios"] : [] });
+  let sweeperEvery = 5;
+  const sweepers = [{ id: "swp_house", name: "Blac Music sweeper", status: "ready", active: true, url: "/v1/sweeper/swp_house.mp3" as string | null, durationMs: 7027, loudnessLufs: null as number | null, sizeBytes: 112_000, createdAt: new Date(Date.now() - 86_400_000).toISOString() }];
   // things waiting: a new release, a change to a live one, and (added below) a new artist profile
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- loose sample data
   const reviews: any[] = state.releases.slice(0, 2).map((rel, i) => ({
@@ -542,6 +554,7 @@ export function createMock(opts: MockOptions = {}): Mock {
   };
 
   const blocks: { id: number; kind: "track" | "artist"; targetId: string; name: string; artistName: string; songs: number; reason: string; blockedBy: { id: string; email: string }; blockedAt: string }[] = [];
+  const tempoSet = new Map<string, { bpm: number; setBy: { id: string; email: string }; setAt: string }>();
 
   const routes = (req: IncomingMessage, url: URL, body: Record<string, unknown>, actor: User): { status: number; data?: unknown } => {
     const m = req.method ?? "GET";
@@ -671,7 +684,7 @@ export function createMock(opts: MockOptions = {}): Mock {
       if (st === "unverified") rows = rows.filter((u) => !u.emailVerified);
       rows = [...rows].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
       const pg = pageOf(rows, q);
-      return ok({ total: pg.total, users: pg.rows.map((u) => ({ id: u.id, email: u.email, displayName: u.displayName, role: u.role, emailVerified: u.emailVerified, banned: !!u.ban, hasArtist: !!artistOfUser(u.id), createdAt: u.createdAt })) });
+      return ok({ total: pg.total, users: pg.rows.map((u) => ({ id: u.id, email: u.email, displayName: u.displayName, role: u.role, emailVerified: u.emailVerified, banned: !!u.ban, hasArtist: !!artistOfUser(u.id), createdAt: u.createdAt, ...phonesOf(u.id) })) });
     }
     // ------------------------------------------------------------ keeping songs and artists out of suggestions
     if (p === "/recommendations/blocks" && m === "GET") return ok({ blocks });
@@ -702,7 +715,7 @@ export function createMock(opts: MockOptions = {}): Mock {
       const has = (key: "languages" | "cultures" | "regions") => state.tracks.filter((x) => metaOf(x)[key].some((l) => l.verification === "verified")).length;
       return ok({
         algorithm: "hybrid-1",
-        songs: { playable, withGenre: state.tracks.filter((x) => metaOf(x).genres.length > 0).length, withVerifiedLanguage: has("languages"), withVerifiedRegion: has("regions"), withVerifiedCulture: has("cultures"), withVerifiedSound: 0 },
+        songs: { playable, withGenre: state.tracks.filter((x) => metaOf(x).genres.length > 0).length, withVerifiedLanguage: has("languages"), withVerifiedRegion: has("regions"), withVerifiedCulture: has("cultures"), withVerifiedSound: 0, withTempo: playable - tempoSet.size, waitingForTempo: 0 },
         listeners: { counted: state.users.length - 1, withChoices: 5, heardTenSongs: 2, leftOut: state.users.filter((u) => u.role === "admin" || u.signalsExcluded).length },
       });
     }
@@ -775,7 +788,8 @@ export function createMock(opts: MockOptions = {}): Mock {
       const a = artistOfUser(u!.id);
       return ok({
         id: u!.id, email: u!.email, displayName: u!.displayName, role: u!.role, emailVerified: u!.emailVerified, banned: !!u!.ban, hasArtist: !!a, createdAt: u!.createdAt,
-        ban: u!.ban ? { at: u!.ban.at, reason: u!.ban.reason, by: u!.ban.by === "usr_admin" ? { id: "usr_admin", email: MOCK_ADMIN_EMAIL } : null } : null, signIn: { password: u!.methods.includes("password"), apple: u!.methods.includes("apple"), google: u!.methods.includes("google") }, artist: a ? { id: a.id, name: a.name } : null, counts: { playlists: 2, followedArtists: 5, savedItems: 14 }, lastSeenAt: u!.lastSeenAt ?? null, pushEnabled: u!.id.endsWith("3"), signalsExcluded: u!.role === "admin" || !!u!.signalsExcluded,
+        ban: u!.ban ? { at: u!.ban.at, reason: u!.ban.reason, publicReason: u!.ban.publicReason ?? "", by: u!.ban.by === "usr_admin" ? { id: "usr_admin", email: MOCK_ADMIN_EMAIL } : null } : null, signIn: { password: u!.methods.includes("password"), apple: u!.methods.includes("apple"), google: u!.methods.includes("google") }, artist: a ? { id: a.id, name: a.name } : null, counts: { playlists: 2, followedArtists: 5, savedItems: 14 }, lastSeenAt: u!.lastSeenAt ?? null, pushEnabled: u!.id.endsWith("3"), signalsExcluded: u!.role === "admin" || !!u!.signalsExcluded, ...phonesOf(u!.id),
+        devices: phonesOf(u!.id).platforms.map((platform) => ({ platform, source: u!.id === "usr_listener" ? "app" : "notifications", deviceName: platform === "ios" ? "iPhone 13" : "", firstSeenAt: u!.createdAt, lastSeenAt: u!.lastSeenAt ?? u!.createdAt })),
       });
     }
     if ((mt = p.match(/^\/users\/([^/]+)\/(ban|unban|deletion-preview)$/)) && (m === "POST" || m === "GET")) {
@@ -793,7 +807,9 @@ export function createMock(opts: MockOptions = {}): Mock {
       if (op === "ban") {
         const reason = reasonOf(body);
         need(!u!.ban, 409, "already_banned", "already banned");
-        u!.ban = { at: new Date().toISOString(), reason, by: actor.id };
+        const publicReason = String(body.publicReason ?? "").trim();
+        need(publicReason.length <= 500, 422, "validation_error", "the shown reason is too long");
+        u!.ban = { at: new Date().toISOString(), reason, publicReason, by: actor.id };
         const ua = artistOfUser(u!.id);
         if (ua && !ua.ban) ua.ban = u!.ban;
         addAudit(actor, "user.ban", "user", u!.id, u!.email, reason);
@@ -1012,6 +1028,79 @@ export function createMock(opts: MockOptions = {}): Mock {
       }
       const { detail, ...row } = rv!;
       return ok({ ...row, ...detail });
+    }
+
+    // -------------------------------------------------------- enquiries
+    if (p === "/inquiries" && m === "GET") {
+      const term = (q.get("q") || "").toLowerCase();
+      const rows = inquiries
+        .filter((x) => (!q.get("status") || x.status === q.get("status")) && (!q.get("topic") || x.topic === q.get("topic")) && `${x.name} ${x.email} ${x.message}`.toLowerCase().includes(term))
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      const { rows: page, total } = pageOf(rows, q);
+      const counts = { new: 0, open: 0, closed: 0 } as Record<string, number>;
+      for (const x of inquiries) counts[x.status]!++;
+      return ok({ inquiries: page.map((x) => ({ id: x.id, topic: x.topic, topicLabel: x.topicLabel, name: x.name, email: x.email, excerpt: x.message.replace(/\s+/g, " ").slice(0, 160), status: x.status, createdAt: x.createdAt, userId: x.userId })), total, counts, topics: TOPICS });
+    }
+    if ((mt = p.match(/^\/inquiries\/([^/]+)$/))) {
+      const x = inquiries.find((i) => i.id === mt![1]);
+      need(x, 404, "not_found", "inquiry not found");
+      if (m === "DELETE") {
+        inquiries.splice(inquiries.indexOf(x!), 1);
+        addAudit(actor, "inquiry.delete", "inquiry", x!.id, x!.topicLabel);
+        return none;
+      }
+      if (m === "PATCH") {
+        need(body.status === undefined || ["new", "open", "closed"].includes(String(body.status)), 422, "validation_error", "unknown status");
+        need(body.note === undefined || String(body.note).length <= 2000, 422, "validation_error", "the note is too long");
+        if (body.status) x!.status = String(body.status);
+        if (body.note !== undefined) x!.note = String(body.note);
+        x!.handledBy = actorOf(actor).email;
+        x!.updatedAt = new Date().toISOString();
+        addAudit(actor, "inquiry.update", "inquiry", x!.id, x!.topicLabel);
+      } else need(m === "GET", 405, "method_not_allowed", "method not allowed");
+      return ok({ ...x!, excerpt: x!.message.slice(0, 160) });
+    }
+
+    // --------------------------------------------------------- sweepers
+    if (p === "/sweepers" || p.startsWith("/sweepers/")) {
+      const view = () => ({
+        everySongs: sweeperEvery,
+        limits: { maxBytes: 1945600, maxDurationSec: 60, maxSweepers: 20, maxEverySongs: 100 },
+        sweepers: sweepers.map((s) => {
+          // a new upload is converted a moment later
+          if (s.status === "processing" && Date.now() - Date.parse(s.createdAt) > 2000) Object.assign(s, { status: "ready", url: "/v1/sweeper/" + s.id + ".mp3", durationMs: 7000 });
+          return s;
+        }),
+      });
+      if (p === "/sweepers" && m === "GET") return ok(view());
+      if (p === "/sweepers" && m === "POST") {
+        need(body.filename, 422, "validation_error", "file is required");
+        need(sweepers.length < 20, 409, "too_many", "too many sweepers");
+        const s = { id: "swp_" + randomBytes(6).toString("hex"), name: String(body.name || body.filename).slice(0, 80), status: "processing", active: false, url: null as string | null, durationMs: 0, loudnessLufs: null, sizeBytes: Number(body.sizeBytes), createdAt: new Date().toISOString() };
+        sweepers.push(s);
+        addAudit(actor, "sweeper.upload", "sweeper", s.id, s.name);
+        return ok(s, 202);
+      }
+      if (p === "/sweepers/settings" && m === "PUT") {
+        const n = Number(body.everySongs);
+        need(Number.isInteger(n) && n >= 0 && n <= 100, 422, "validation_error", "everySongs must be 0 to 100");
+        sweeperEvery = n;
+        addAudit(actor, "sweeper.settings", "sweeper", "settings", "Sweepers");
+        return ok(view());
+      }
+      const s = sweepers.find((x) => "/sweepers/" + x.id === p);
+      need(s, 404, "not_found", "sweeper not found");
+      if (m === "DELETE") {
+        sweepers.splice(sweepers.indexOf(s!), 1);
+        addAudit(actor, "sweeper.delete", "sweeper", s!.id, s!.name);
+        return none;
+      }
+      need(m === "PATCH", 405, "method_not_allowed", "method not allowed");
+      need(body.active !== true || s!.status === "ready", 409, "not_ready", "not ready");
+      if (typeof body.active === "boolean") s!.active = body.active;
+      if (typeof body.name === "string") s!.name = body.name.trim().slice(0, 80);
+      addAudit(actor, "sweeper.change", "sweeper", s!.id, s!.name);
+      return ok(s);
     }
 
     // ----------------------------------------------------------- lyrics
@@ -1273,6 +1362,18 @@ export function createMock(opts: MockOptions = {}): Mock {
       need(test, 400, "bad_request", "unknown queue");
       const pg = pageOf(rows.filter(test!), q);
       return ok({ total: pg.total, counts: Object.fromEntries(Object.entries(tests).map(([k, f]) => [k, rows.filter(f).length])), tracks: pg.rows.map((v) => ({ trackId: v.trackId, title: v.title, releaseId: v.release.id, releaseTitle: v.release.title, releaseType: v.release.type, artist: v.artist, status: v.status, missingRequired: v.missingRequired, languageUnknown: v.languageUnknown })) });
+    }
+    if ((mt = p.match(/^\/tracks\/([^/]+)\/tempo$/)) && (m === "GET" || m === "PUT")) {
+      const t = state.tracks.find((x) => x.id === mt![1]);
+      need(t, 404, "not_found", "no such song");
+      if (m === "PUT") {
+        const bpm = body.bpm === null ? null : Number(body.bpm);
+        need(bpm === null || (bpm >= 30 && bpm <= 300), 400, "bad_tempo", "a tempo is between 30 and 300 beats a minute");
+        if (bpm === null) tempoSet.delete(t!.id);
+        else tempoSet.set(t!.id, { bpm, setBy: { id: actor.id, email: actor.email }, setAt: new Date().toISOString() });
+      }
+      const set = tempoSet.get(t!.id);
+      return ok({ bpm: set?.bpm ?? 104.2, status: set ? "set" : "clear", estimate: 104.2, confidence: 0.92, setBy: set?.setBy ?? null, setAt: set?.setAt ?? null });
     }
     if ((mt = p.match(/^\/releases\/([^/]+)\/track-metadata$/)) && m === "GET") {
       need(state.releases.some((x) => x.id === mt![1]), 404, "not_found", "release not found");
@@ -1860,7 +1961,7 @@ export function createMock(opts: MockOptions = {}): Mock {
         res.writeHead(200, { "Content-Type": "image/svg+xml", "Cache-Control": "public, max-age=3600" });
         return res.end(svg);
       }
-      if (req.method === "GET" && rawPath.startsWith("/mock-audio/")) {
+      if (req.method === "GET" && (rawPath.startsWith("/mock-audio/") || rawPath.startsWith("/v1/sweeper/"))) {
         // a few seconds of a quiet tone (8 kHz, 8-bit mono WAV), pitched by the track id
         const id = rawPath.slice("/mock-audio/".length).replace(/\.wav$/, "");
         let h = 0;
@@ -1883,7 +1984,10 @@ export function createMock(opts: MockOptions = {}): Mock {
       let body: Record<string, unknown> = {};
       try {
         const text = Buffer.concat(chunks).toString("utf8");
-        if (text) body = JSON.parse(text) as Record<string, unknown>;
+        const form = /^multipart\/form-data/i.test(req.headers["content-type"] ?? "");
+        // just enough of a form to know the sweeper's name, file name and size
+        if (form) body = { filename: /filename="([^"]*)"/.exec(text)?.[1] ?? "", name: /name="name"\r\n\r\n([^\r]*)\r\n/.exec(text)?.[1] ?? "", sizeBytes: Buffer.concat(chunks).length };
+        else if (text) body = JSON.parse(text) as Record<string, unknown>;
       } catch {
         return send(res, 400, { error: { code: "bad_request", message: "invalid JSON body" } });
       }

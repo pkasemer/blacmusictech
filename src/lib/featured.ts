@@ -1,4 +1,5 @@
-// Featured releases: the albums and EPs the app shows under "Featured releases", in the admin's order.
+// Featured releases: the albums and EPs the app shows under "Featured releases". Picks from the last 48 h show first;
+// the admin's order is the order the rest take daily turns in.
 
 import type { ReleaseDetail, ReleaseList } from "./types";
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { IClose } from "./icons";
 import { SearchField, cx } from "./ui";
 
@@ -13,7 +13,7 @@ export interface Option {
 
 /**
  * A searchable list of tick boxes with the chosen values shown above it. The list opens inside the page (never clipped),
- * and closes with Escape or by moving focus elsewhere. `extra` adds controls to a chosen value (a role, a badge).
+ * and closes with Escape, a click elsewhere or Tab. `extra` adds controls to a chosen value (a role, a badge).
  */
 export function MultiSelect({ label, options, value, onChange, extra, disabled, emptyText = "Nothing chosen" }: {
   label: string;
@@ -27,6 +27,23 @@ export function MultiSelect({ label, options, value, onChange, extra, disabled, 
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const listId = useId();
+  const root = useRef<HTMLDivElement>(null);
+  // Closed once a click elsewhere has landed, or Tab has moved on. Closing on blur would collapse the list on
+  // mouse-down and move the button being pressed away from under the pointer.
+  useEffect(() => {
+    if (!open) return;
+    const away = (target: EventTarget | null) => {
+      if (!root.current?.contains(target as Node)) setOpen(false);
+    };
+    const clicked = (e: MouseEvent) => away(e.target);
+    const tabbed = (e: KeyboardEvent) => e.key === "Tab" && away(document.activeElement);
+    document.addEventListener("click", clicked, true);
+    document.addEventListener("keyup", tabbed, true);
+    return () => {
+      document.removeEventListener("click", clicked, true);
+      document.removeEventListener("keyup", tabbed, true);
+    };
+  }, [open]);
   const term = q.trim().toLowerCase();
   const shown = options.filter((o) => !term || o.label.toLowerCase().includes(term) || o.group?.toLowerCase().includes(term));
   const groups = [...new Set(shown.map((o) => o.group ?? ""))];
@@ -34,9 +51,7 @@ export function MultiSelect({ label, options, value, onChange, extra, disabled, 
 
   return (
     <div
-      onBlur={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false);
-      }}
+      ref={root}
       onKeyDown={(e) => {
         if (e.key === "Escape" && open) {
           e.stopPropagation();

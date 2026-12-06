@@ -8,6 +8,8 @@ import { Button, ErrorBox, Field, Input, Loading, Textarea } from "./ui";
 export function Modal({ open, title, onClose, children, wide, dismissable = true }: { open: boolean; title: string; onClose: () => void; children: ReactNode; wide?: boolean; dismissable?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  // only a press that starts on the backdrop dismisses: not one that began inside and was released outside
+  const onBackdrop = useRef(false);
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
@@ -26,8 +28,11 @@ export function Modal({ open, title, onClose, children, wide, dismissable = true
         if (!dismissable && open) ref.current?.showModal();
         else onClose();
       }}
+      onPointerDown={(e) => {
+        onBackdrop.current = e.target === ref.current;
+      }}
       onClick={(e) => {
-        if (dismissable && e.target === ref.current) onClose();
+        if (dismissable && onBackdrop.current && e.target === ref.current) onClose();
       }}
       className={`pop-in m-auto w-[calc(100%-2rem)] rounded-card border border-line bg-panel p-0 text-ink shadow-pop ${wide ? "max-w-2xl" : "max-w-lg"}`}
     >
@@ -56,8 +61,10 @@ export function ReasonDialog(props: {
   reasonLabel?: string;
   required?: boolean;
   danger?: boolean;
+  /** a second, optional text that the person concerned can read; the reason stays the team's own */
+  shown?: { label: string; hint: string };
   onClose: () => void;
-  onSubmit: (reason: string) => Promise<void>;
+  onSubmit: (reason: string, shown: string) => Promise<void>;
 }) {
   return (
     <Modal open={props.open} title={props.title} onClose={props.onClose}>
@@ -66,8 +73,10 @@ export function ReasonDialog(props: {
   );
 }
 
-function ReasonForm({ description, confirmLabel, reasonLabel = "Reason", required = true, danger, onClose, onSubmit }: Parameters<typeof ReasonDialog>[0]) {
+function ReasonForm({ description, confirmLabel, reasonLabel = "Reason", required = true, danger, shown, onClose, onSubmit }: Parameters<typeof ReasonDialog>[0]) {
   const [reason, setReason] = useState("");
+  const [told, setTold] = useState("");
+  const toldId = useId();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const id = useId();
@@ -80,7 +89,7 @@ function ReasonForm({ description, confirmLabel, reasonLabel = "Reason", require
         setBusy(true);
         setError("");
         try {
-          await onSubmit(reason.trim());
+          await onSubmit(reason.trim(), told.trim());
           onClose();
         } catch (err) {
           setError(errText(err));
@@ -93,6 +102,11 @@ function ReasonForm({ description, confirmLabel, reasonLabel = "Reason", require
       <Field label={reasonLabel} htmlFor={id} hint={required ? "At least 3 characters. This is saved in the audit log." : "Saved in the audit log."}>
         <Textarea id={id} rows={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} autoFocus />
       </Field>
+      {shown && (
+        <Field label={shown.label} htmlFor={toldId} hint={shown.hint}>
+          <Textarea id={toldId} rows={3} maxLength={500} value={told} onChange={(e) => setTold(e.target.value)} />
+        </Field>
+      )}
       {error && <ErrorBox error={error} />}
       <div className="flex justify-end gap-2">
         <Button onClick={onClose}>Cancel</Button>

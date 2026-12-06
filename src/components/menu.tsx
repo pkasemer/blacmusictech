@@ -78,7 +78,7 @@ function MenuList({ items, onClose, className, labelledBy }: { items: MenuItem[]
         );
         const cls = cx(
           "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm outline-none focus-visible:bg-sunken",
-          it.disabled ? "cursor-not-allowed text-faint" : it.danger ? "text-danger-ink hover:bg-danger/10 focus-visible:bg-danger/10" : "text-ink hover:bg-sunken",
+          it.disabled ? "cursor-not-allowed text-faint" : "text-ink hover:bg-sunken",
         );
         return (
           <div key={`${it.label}-${i}`}>

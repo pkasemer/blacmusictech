@@ -125,7 +125,7 @@ function Editor({ view, release, releaseId, onSaved }: { view: LyricsView; relea
         actions={
           <>
             {view.lyrics && (
-              <Button onClick={() => setRemoving(true)} className="text-danger-ink">
+              <Button onClick={() => setRemoving(true)}>
                 Remove lyrics
               </Button>
             )}

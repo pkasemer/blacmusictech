@@ -12,6 +12,7 @@ import { whyNotSelectable } from "@/lib/bulk";
 import { fmtDate } from "@/lib/format";
 import type { ReleaseList } from "@/lib/types";
 import { useApi, useDebounced } from "@/lib/useApi";
+import { ReleaseArt } from "@/components/ReleaseArt";
 
 const PAGE_SIZES = [25, 50, 100];
 
@@ -126,10 +127,15 @@ export default function ReleasesPage() {
                     <SelectBox label={whyNotSelectable(r) ?? `Select ${r.title}`} disabled={!!whyNotSelectable(r)} checked={selection.has(r.id)} onChange={(on) => selection.set([r], on)} />
                   </Td>
                   <Td>
-                    <Link href={`/releases/${r.id}`} className="font-medium hover:underline">
-                      {r.title}
-                    </Link>
-                    <div className="text-xs capitalize text-muted">{r.featured ? "★ Featured · " : ""}{r.kind ?? r.type}{r.takenDown && r.previousVisibility ? ` · was ${r.previousVisibility}` : ""}</div>
+                    <div className="flex items-center gap-3">
+                      <ReleaseArt r={r} onChanged={list.reload} />
+                      <div className="min-w-0">
+                        <Link href={`/releases/${r.id}`} className="font-medium hover:underline">
+                          {r.title}
+                        </Link>
+                        <div className="text-xs capitalize text-muted">{r.featured ? "★ Featured · " : ""}{r.kind ?? r.type}{r.takenDown && r.previousVisibility ? ` · was ${r.previousVisibility}` : ""}</div>
+                      </div>
+                    </div>
                   </Td>
                   <Td>
                     <Link href={`/artists/${r.artistId}`} className="hover:underline">

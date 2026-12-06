@@ -3,7 +3,7 @@
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createMock, MOCK_ADMIN_EMAIL, MOCK_ADMIN_PASSWORD, type Mock } from "../mock/mock";
-import { buildChanges, emptyForm, versionsOf } from "@/lib/bulkMetadata";
+import { batches, buildChanges, emptyForm, merged, versionsOf } from "@/lib/bulkMetadata";
 import { payload, toDraft, type TrackMetadata } from "@/lib/metadata";
 import { handleAdminProxy, handleLogin } from "@/server/handlers";
 
@@ -72,5 +72,16 @@ describe("bulk changes through the site", () => {
     const [a3] = await read();
     expect(a3!.languages.every((l) => l.verification === "verified")).toBe(true);
     expect(a3!.regions[0]!.verification).toBe("pending");
+  });
+});
+
+describe("a large selection", () => {
+  it("is sent in batches of 100 and read back as one answer", () => {
+    const ids = Array.from({ length: 230 }, (_, i) => `t${i}`);
+    expect(batches(ids).map((b) => b.length)).toEqual([100, 100, 30]);
+    const answer = (list: string[]) => ({ results: list.map((trackId) => ({ trackId, title: trackId, version: "v" + trackId, outcome: "changed" as const })), changed: list.length, unchanged: 0, skipped: 0 });
+    const all = merged(batches(ids).map(answer));
+    expect([all.changed, all.results.length]).toEqual([230, 230]);
+    expect(versionsOf(all, ["t0", "t229"])).toEqual({ t0: "vt0", t229: "vt229" });
   });
 });

@@ -6,9 +6,10 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
 import { favorites, recents, type SavedItem } from "@/lib/listStore";
+import { INQUIRIES_CHANGED, type InquiryList } from "@/lib/inquiries";
 import { REVIEWS_CHANGED, type ReviewList } from "@/lib/reviews";
 import { useApi, usePoll } from "@/lib/useApi";
-import { ICheck, IFolder, IActivity, IServer, IImport, IKey, IDashboard, IDisc, IKeyboard, ILayers, ILogOut, IMic, IMore, IPlaylist, IPlus, IScroll, ISearch, IShield, IStar, ITrend, IUsers, IClock } from "./icons";
+import { ICheck, IFolder, IActivity, IServer, IImport, IKey, IDashboard, IDisc, IKeyboard, ILayers, ILogOut, IMic, IMore, IPlaylist, IPlus, IScroll, ISearch, IShield, IStar, ITrend, IUsers, IClock, IVolume, IMail } from "./icons";
 import { Menu } from "./menu";
 import { Avatar, Kbd, cx } from "./ui";
 
@@ -23,6 +24,7 @@ const GROUPS: { title: string; items: NavItem[] }[] = [
     items: [
       { href: "/", label: "Dashboard", icon: <IDashboard /> },
       { href: "/reviews", label: "Reviews", icon: <ICheck /> },
+      { href: "/enquiries", label: "Enquiries", icon: <IMail /> },
       { href: "/verifications", label: "Verifications", icon: <IShield /> },
     ],
   },
@@ -36,6 +38,7 @@ const GROUPS: { title: string; items: NavItem[] }[] = [
       { href: "/metadata", label: "Metadata review", icon: <ICheck /> },
       { href: "/taxonomy", label: "Metadata lists", icon: <IFolder /> },
       { href: "/artists", label: "Artists", icon: <IMic /> },
+      { href: "/sweepers", label: "Sweepers", icon: <IVolume /> },
     ],
   },
   {
@@ -84,6 +87,19 @@ function Row({ href, active, icon, children, count, onNavigate }: { href: string
   );
 }
 
+/** A list whose waiting count the menu shows: read again on each page change, once a minute and after a change. */
+function useWaiting<T>(path: string, changed: string, pathname: string): T | undefined {
+  const q = useApi<T>(path);
+  const again = q.reload;
+  useEffect(() => again(), [pathname, again]);
+  usePoll(true, again, 60_000);
+  useEffect(() => {
+    window.addEventListener(changed, again);
+    return () => window.removeEventListener(changed, again);
+  }, [changed, again]);
+  return q.data;
+}
+
 export function Sidebar({
   user,
   environment,
@@ -103,16 +119,9 @@ export function Sidebar({
   const router = useRouter();
   const favs = favorites.use();
   const recent = recents.use().filter((r) => !favs.some((f) => f.href === r.href)).slice(0, 5);
-  // how many releases are waiting; read again on each page change and once a minute
-  const reviews = useApi<ReviewList>("/reviews?status=pending&limit=1");
-  const again = reviews.reload;
-  useEffect(() => again(), [pathname, again]);
-  usePoll(true, again, 60_000);
-  useEffect(() => {
-    window.addEventListener(REVIEWS_CHANGED, again);
-    return () => window.removeEventListener(REVIEWS_CHANGED, again);
-  }, [again]);
-  const waiting = reviews.data?.pending ?? 0;
+  const reviews = useWaiting<ReviewList>("/reviews?status=pending&limit=1", REVIEWS_CHANGED, pathname);
+  const inquiries = useWaiting<InquiryList>("/inquiries?limit=1", INQUIRIES_CHANGED, pathname);
+  const counts: Record<string, number> = { "/reviews": reviews?.pending ?? 0, "/enquiries": inquiries?.counts.new ?? 0 };
   const isActive = (href: string) => (href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`));
 
   const saved = (title: string, list: SavedItem[], icon: ReactNode) =>
@@ -168,7 +177,7 @@ export function Sidebar({
           <div key={g.title}>
             <div className="mb-1 px-2.5 text-[11px] font-semibold uppercase tracking-wide text-faint">{g.title}</div>
             {g.items.map((n) => (
-              <Row key={n.href} href={n.href} active={isActive(n.href)} icon={n.icon} count={n.href === "/reviews" ? waiting : undefined} onNavigate={onNavigate}>
+              <Row key={n.href} href={n.href} active={isActive(n.href)} icon={n.icon} count={counts[n.href]} onNavigate={onNavigate}>
                 {n.label}
               </Row>
             ))}

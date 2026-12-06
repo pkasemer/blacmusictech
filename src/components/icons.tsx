@@ -48,7 +48,7 @@ import {
   TrendingUp,
   Upload,
   Users,
-  Volume2,
+  Volume2, Mail,
   VolumeX,
   X,
   type LucideIcon,
@@ -109,5 +109,6 @@ export const ITrend = make(TrendingUp);
 export const IUpload = make(Upload);
 export const IUsers = make(Users);
 export const IVolume = make(Volume2);
+export const IMail = make(Mail);
 export const IMute = make(VolumeX);
 export const IClose = make(X);

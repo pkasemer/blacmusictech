@@ -13,7 +13,8 @@ type Variant = "primary" | "secondary" | "danger" | "ghost";
 const variants: Record<Variant, string> = {
   primary: "bg-primary text-white hover:bg-primary-dark disabled:bg-primary/45",
   secondary: "border border-line bg-panel text-ink hover:bg-sunken disabled:text-faint",
-  danger: "bg-danger text-white hover:bg-danger-ink disabled:bg-danger/40",
+  // destructive actions stay black and white: an ink outline sets them apart, and each asks before doing anything
+  danger: "border border-ink bg-panel text-ink hover:bg-ink hover:text-white disabled:border-line disabled:bg-panel disabled:text-faint",
   ghost: "text-muted hover:bg-sunken hover:text-ink disabled:text-faint",
 };
 
@@ -176,11 +177,14 @@ export function Card({ title, actions, children, className, flush }: { title?: s
   );
 }
 
-export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: ReactNode; actions?: ReactNode; back?: { href: string; label: string } }) {
+export function PageHeader({ title, mark, subtitle, actions }: { title: string; /** shown right after the title */ mark?: ReactNode; subtitle?: ReactNode; actions?: ReactNode; back?: { href: string; label: string } }) {
   return (
     <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0">
-        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">
+          {title}
+          {mark && <span className="ml-2">{mark}</span>}
+        </h1>
         {subtitle && <div className="mt-1 text-sm text-muted">{subtitle}</div>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}

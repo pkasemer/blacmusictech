@@ -7,21 +7,19 @@ import { VerificationBadge } from "@/components/badges";
 import { usePageTitle } from "@/components/page-meta";
 import { DeleteDialog, ReasonDialog } from "@/components/Dialogs";
 import { useToast } from "@/components/Shell";
-import { Avatar, Badge, Button, Card, ErrorBox, Field, Input, KV, Loading, PageHeader, Select, Table, Td, Textarea, Th } from "@/components/ui";
-import { api, ApiError, qs } from "@/lib/api";
+import { Avatar, Badge, Button, Card, ErrorBox, Field, Input, KV, Loading, PageHeader, Select, Textarea } from "@/components/ui";
+import { api, ApiError } from "@/lib/api";
 import { fmtBytes, fmtDate, fmtDateTime, fmtNum } from "@/lib/format";
-import type { ArtistDeletionPreview, ArtistDetail, ReleaseList } from "@/lib/types";
+import type { ArtistDeletionPreview, ArtistDetail } from "@/lib/types";
 import { grantDecision, verificationError, type Decision } from "@/lib/verification";
-import { IAlert, IShield } from "@/components/icons";
+import { IAlert, IBan, IMore, IShield, ITrash } from "@/components/icons";
+import { Menu } from "@/components/menu";
+import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { useApi } from "@/lib/useApi";
-import { VisibilityBadge } from "@/components/badges";
-import { BulkPublishDialog, SelectBox, SelectionBar, useSelection } from "@/components/BulkPublish";
+import { ArtistReleases } from "@/components/ArtistReleases";
 import { CoverUpload } from "@/components/CoverUpload";
-import { CombineDialog } from "@/components/CombineReleases";
-import { combinable } from "@/lib/combine";
 import { StorageCard } from "@/components/StorageCard";
 import { RemoveOwnerDialog, TransferDialog } from "@/components/Ownership";
-import { whyNotSelectable } from "@/lib/bulk";
 
 type Dlg = "ban" | "unban" | "delete" | "verify" | "reject" | "revoke" | "transfer" | "removeOwner" | null;
 
@@ -118,11 +116,7 @@ export default function ArtistPage() {
   const router = useRouter();
   const toast = useToast();
   const q = useApi<ArtistDetail>(`/artists/${id}`);
-  const releases = useApi<ReleaseList>(`/releases${qs({ artistId: id, limit: 100 })}`);
   const [dlg, setDlg] = useState<Dlg>(null);
-  const selection = useSelection();
-  const [publishing, setPublishing] = useState(false);
-  const [combining, setCombining] = useState(false);
   const a = q.data;
   usePageTitle(a?.name, "artist");
 
@@ -132,10 +126,6 @@ export default function ArtistPage() {
   const v = a.verification;
   const grant = grantDecision(v.state); // null once verified
   const artistId = a.id;
-  // nothing of a banned artist can be published
-  const pickable = banned ? [] : (releases.data?.releases ?? []).filter((r) => !whyNotSelectable(r));
-  const pickedAll = pickable.length > 0 && pickable.every((r) => selection.has(r.id));
-
   async function decide(decision: Decision, note: string, done: string) {
     try {
       await api(`/artists/${artistId}/verification`, { method: "POST", body: { decision, note } });
@@ -152,9 +142,10 @@ export default function ArtistPage() {
       <PageHeader
         back={{ href: "/artists", label: "Artists" }}
         title={a.name}
+        mark={v.state === "verified" ? <VerifiedBadge size={22} /> : undefined}
         subtitle={
           <span className="flex flex-wrap items-center gap-2">
-            <VerificationBadge v={v.state} />
+            {v.state !== "verified" && <VerificationBadge v={v.state} />}
             {banned && <Badge tone="red">Banned</Badge>}
             {a.flagged && <Badge tone="amber">Flagged: name matches a verified artist</Badge>}
           </span>
@@ -164,17 +155,17 @@ export default function ArtistPage() {
             <Link href={`/releases/new?artistId=${a.id}`}>
               <Button variant="primary">New release</Button>
             </Link>
-            {grant ? (
-              <Button disabled={banned} title={banned ? "Unban the artist before verifying" : undefined} onClick={() => setDlg("verify")}>
-                <IShield size={14} /> Mark as verified
-              </Button>
-            ) : (
-              <Button onClick={() => setDlg("revoke")}>Revoke verification</Button>
-            )}
-            {banned ? <Button onClick={() => setDlg("unban")}>Unban</Button> : <Button variant="danger" onClick={() => setDlg("ban")}>Ban artist</Button>}
-            <Button variant="danger" onClick={() => setDlg("delete")}>
-              Delete artist
-            </Button>
+            <Menu
+              items={[
+                banned ? { label: "Unban artist", icon: <IShield />, onSelect: () => setDlg("unban") } : { label: "Ban artist", icon: <IBan />, onSelect: () => setDlg("ban") },
+                { label: "Delete artist", icon: <ITrash />, separated: true, onSelect: () => setDlg("delete") },
+              ]}
+              trigger={({ props }) => (
+                <button {...props} aria-label="More artist actions" className="inline-flex size-8 items-center justify-center rounded-control border border-line bg-panel text-muted hover:bg-sunken hover:text-ink">
+                  <IMore size={16} />
+                </button>
+              )}
+            />
           </>
         }
       />
@@ -273,73 +264,9 @@ export default function ArtistPage() {
         </div>
       </div>
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+      <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
         <StorageCard a={a} grantForm={<GrantForm a={a} onDone={q.reload} />} />
-        <Card
-          title="Releases"
-          className="lg:order-first lg:col-span-2"
-          actions={
-            !banned && (releases.data?.releases.filter(combinable).length ?? 0) >= 2 ? (
-              <Button small onClick={() => setCombining(true)}>
-                Make album or EP
-              </Button>
-            ) : undefined
-          }
-        >
-          {releases.error ? (
-            <ErrorBox error={releases.error} onRetry={releases.reload} />
-          ) : !releases.data ? (
-            <Loading />
-          ) : releases.data.releases.length === 0 ? (
-            <p className="text-sm text-muted">No releases.</p>
-          ) : (
-            <>
-            <SelectionBar count={selection.items.length} hidden={selection.items.filter((s) => !releases.data!.releases.some((r) => r.id === s.id)).length} onPublish={() => setPublishing(true)} onClear={selection.clear} />
-            <Table>
-              <thead>
-                <tr>
-                  <Th className="w-10">
-                    <SelectBox
-                      label={pickable.length === 0 ? "Nothing here can be published" : "Select every release that can be published"}
-                      disabled={pickable.length === 0}
-                      checked={pickedAll}
-                      mixed={selection.items.length > 0}
-                      onChange={(on) => selection.set(pickable, on)}
-                    />
-                  </Th>
-                  <Th>Title</Th>
-                  <Th>State</Th>
-                </tr>
-              </thead>
-              <tbody>
-                {releases.data.releases.map((r) => (
-                  <tr key={r.id}>
-                    <Td>
-                      <SelectBox
-                        label={banned ? "This artist is banned" : (whyNotSelectable(r) ?? `Select ${r.title}`)}
-                        disabled={banned || !!whyNotSelectable(r)}
-                        checked={selection.has(r.id)}
-                        onChange={(on) => selection.set([r], on)}
-                      />
-                    </Td>
-                    <Td>
-                      <Link href={`/releases/${r.id}`} className="font-medium hover:underline">
-                        {r.title}
-                      </Link>
-                      <div className="text-xs text-muted">
-                        {r.type} · {r.trackCount} track{r.trackCount === 1 ? "" : "s"}
-                      </div>
-                    </Td>
-                    <Td>
-                      <VisibilityBadge v={r.visibility} takenDown={r.takenDown} />
-                    </Td>
-                  </tr>
-                ))}
-              </tbody>
-            </Table>
-            </>
-          )}
-        </Card>
+        <ArtistReleases key={a.id} artistId={a.id} artistName={a.name} banned={banned} className="lg:order-first lg:col-span-2" onChanged={q.reload} />
       </div>
 
       <TransferDialog
@@ -357,26 +284,6 @@ export default function ArtistPage() {
         onClose={() => setDlg(null)}
         onDone={() => {
           toast("Artist removed from the user");
-          q.reload();
-        }}
-      />
-      <CombineDialog
-        open={combining}
-        artistName={a.name}
-        releases={releases.data?.releases ?? []}
-        onClose={() => setCombining(false)}
-        onDone={(releaseId) => {
-          toast("Releases combined");
-          router.push(`/releases/${releaseId}`);
-        }}
-      />
-      <BulkPublishDialog
-        open={publishing}
-        items={selection.items}
-        onClose={() => setPublishing(false)}
-        onFinished={(ids) => {
-          selection.remove(ids);
-          releases.reload();
           q.reload();
         }}
       />

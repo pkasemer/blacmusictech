@@ -206,13 +206,13 @@ class BackendSession {
   }
 
   /** Calls the Backend; a refused token is rotated once and the call repeated (a 401 means nothing ran). */
-  async call(path: string, o: { method?: string; body?: string } = {}): Promise<Response | { response: Response }> {
+  async call(path: string, o: { method?: string; body?: string | ArrayBuffer; contentType?: string } = {}): Promise<Response | { response: Response }> {
     try {
-      let res = await backendFetch(path, { method: o.method, body: o.body, token: this.s.access, ip: this.ip });
+      let res = await backendFetch(path, { method: o.method, body: o.body, contentType: o.contentType, token: this.s.access, ip: this.ip });
       if (res.status === 401) {
         const failed = await this.refresh();
         if (failed) return { response: failed };
-        res = await backendFetch(path, { method: o.method, body: o.body, token: this.s.access, ip: this.ip });
+        res = await backendFetch(path, { method: o.method, body: o.body, contentType: o.contentType, token: this.s.access, ip: this.ip });
       }
       return res;
     } catch {
@@ -261,6 +261,45 @@ export async function proxyToBackend(req: Request, backendPath: string, query: s
   const res = await bs.call(`${backendPath}${query}`, { method: req.method, body });
   if ("response" in res) return res.response;
   return bs.reply(res);
+}
+
+// ------------------------------------------------------------------ sweepers
+
+const MAX_SWEEPER_REQUEST = 2 * 1024 * 1024; // what the Backend's web server accepts
+const SWEEPER_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** POST /api/sweepers : the browser's form (the audio file and a name), passed to the Backend byte for byte. */
+export async function handleSweeperUpload(req: Request): Promise<Response> {
+  if (req.method !== "POST") return fail(405, "method_not_allowed", "Method not allowed");
+  const bs = await BackendSession.open(req);
+  if (bs instanceof Response) return bs;
+  const type = req.headers.get("content-type") ?? "";
+  if (!/^multipart\/form-data;\s*boundary=[^\r\n;]{1,200}$/i.test(type)) return fail(415, "unsupported_type", "Send the audio file as a form.");
+  if (Number(req.headers.get("content-length") ?? "0") > MAX_SWEEPER_REQUEST) return fail(413, "file_too_large", "The file is too large.");
+  const bytes = await req.arrayBuffer();
+  if (bytes.byteLength < 1) return fail(400, "bad_request", "No file received.");
+  if (bytes.byteLength > MAX_SWEEPER_REQUEST) return fail(413, "file_too_large", "The file is too large.");
+  const res = await bs.call("/v1/admin/sweepers", { method: "POST", body: bytes, contentType: type });
+  if ("response" in res) return res.response;
+  return bs.reply(res);
+}
+
+/**
+ * GET /api/sweepers/{id}/audio : the preview. The Backend serves this audio without sign-in from its own
+ * address; passing it through here keeps the page's media policy to this site. Signed-in admins only.
+ */
+export async function handleSweeperAudio(req: Request, id: string): Promise<Response> {
+  if (req.method !== "GET") return fail(405, "method_not_allowed", "Method not allowed");
+  if (!SWEEPER_ID.test(id)) return fail(404, "not_found", "Not found");
+  const bs = await BackendSession.open(req);
+  if (bs instanceof Response) return bs;
+  const res = await bs.call(`/v1/sweeper/${id}.mp3`);
+  if ("response" in res) return res.response;
+  const audio = res.headers.get("content-type") ?? "";
+  if (res.status !== 200 || !audio.startsWith("audio/")) return fail(404, "not_found", "This sweeper has no audio.");
+  const data = await res.arrayBuffer();
+  if (data.byteLength > 2 * MAX_SWEEPER_REQUEST) return fail(502, "bad_response", "Unexpected response from the server.");
+  return new Response(data, { headers: { "Content-Type": audio, "Content-Length": String(data.byteLength), "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } });
 }
 
 const IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);

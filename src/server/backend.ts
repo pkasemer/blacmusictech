@@ -11,7 +11,9 @@ export interface TokenPair {
 export interface BackendCall {
   method?: string;
   token?: string;
-  body?: string;
+  body?: string | ArrayBuffer;
+  /** the body's type when it is not JSON */
+  contentType?: string;
   /** The visitor's address, forwarded so the Backend's per-IP lockout sees them, not this server. */
   ip?: string;
 }
@@ -20,7 +22,7 @@ export interface BackendCall {
 export async function backendFetch(path: string, call: BackendCall = {}): Promise<Response> {
   const headers: Record<string, string> = { Accept: "application/json" };
   if (call.token) headers.Authorization = `Bearer ${call.token}`;
-  if (call.body !== undefined) headers["Content-Type"] = "application/json";
+  if (call.body !== undefined) headers["Content-Type"] = call.contentType ?? "application/json";
   if (call.ip) headers["X-Forwarded-For"] = call.ip;
   return fetch(`${getConfig().backendUrl}${path}`, {
     method: call.method ?? "GET",

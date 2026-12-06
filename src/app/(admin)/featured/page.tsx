@@ -36,7 +36,7 @@ export default function FeaturedPage() {
 
   return (
     <>
-      <PageHeader title="Featured releases" subtitle="The albums and EPs the app features, in this order. To add one, open it and choose Feature." />
+      <PageHeader title="Featured releases" subtitle="The albums and EPs the app features. Ones featured in the last 48 hours show first, newest first. The rest take daily turns in the order below, starting one further along each day (Kampala time). To add one, open it and choose Feature." />
       {q.error && <ErrorBox error={q.error} onRetry={q.reload} />}
       {!q.data && !q.error && <Loading />}
       {!supported && <Empty icon={<IStar size={20} />}>Featured releases are not available on the server yet. They appear here once it has been updated.</Empty>}

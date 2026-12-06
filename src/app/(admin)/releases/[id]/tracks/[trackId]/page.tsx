@@ -8,6 +8,7 @@ import { MetadataReview } from "@/components/MetadataReview";
 import { MetadataStatusBadge, ProvenanceBadge } from "@/components/metadata-parts";
 import { usePageTitle } from "@/components/page-meta";
 import { useToast } from "@/components/Shell";
+import { TempoCard } from "@/components/TempoCard";
 import { Button, Card, ErrorBox, KV, Loading, PageHeader, Select, cx } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
 import { fmtDate, fmtDateTime, fmtDuration } from "@/lib/format";
@@ -263,6 +264,8 @@ function Editor({ track, tracks, tax, onSaved, onReload }: { track: TrackMetadat
           <MetadataReview track={track} tax={tax} unsaved={dirty} onDone={onSaved} />
         </Section>
       </div>
+
+      <TempoCard key={track.trackId} trackId={track.trackId} className="mt-4" />
 
       <div className="sticky bottom-0 z-10 mt-4 flex flex-wrap items-center justify-end gap-2 rounded-card border border-line bg-panel/95 px-4 py-3">
         <span className="mr-auto text-sm text-muted" role="status">
