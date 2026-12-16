@@ -31,7 +31,8 @@ export function useSelection() {
   return { items: [...map.values()], has: (id: string) => map.has(id), set, remove, clear };
 }
 
-export function SelectBox({ checked, mixed, disabled, label, onChange }: { checked: boolean; mixed?: boolean; disabled?: boolean; label: string; onChange: (on: boolean) => void }) {
+/** A tick box. Holding Shift while ticking passes `shift`, so a page can select a whole stretch of rows. */
+export function SelectBox({ checked, mixed, disabled, label, onChange }: { checked: boolean; mixed?: boolean; disabled?: boolean; label: string; onChange: (on: boolean, shift?: boolean) => void }) {
   return (
     <input
       type="checkbox"
@@ -43,8 +44,33 @@ export function SelectBox({ checked, mixed, disabled, label, onChange }: { check
       ref={(el) => {
         if (el) el.indeterminate = !!mixed && !checked;
       }}
-      onChange={(e) => onChange(e.target.checked)}
+      onChange={(e) => onChange(e.target.checked, "shiftKey" in e.nativeEvent && e.nativeEvent.shiftKey === true)}
     />
+  );
+}
+
+/**
+ * The line above a table that says how much is ticked and offers to tick everything that matches the filters,
+ * not just the rows on this page.
+ */
+export function SelectAllRow({ total, shown, onPage, selected, max, noun, busy, onAll }: { total: number; shown: number; onPage: number; selected: number; max: number; noun: string; busy?: boolean; onAll: () => void }) {
+  const reach = Math.min(total, max);
+  const everything = selected >= reach && total > shown;
+  const more = total > shown && selected < reach;
+  const text = everything
+    ? `${total > max ? `The first ${max} of ${total}` : `All ${total}`} ${noun} are selected.`
+    : onPage === shown && shown > 0 && total > shown
+      ? `All ${shown} ${noun} on this page are selected.`
+      : `${total} ${noun} match`;
+  return (
+    <div className="mb-2 flex min-h-8 flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm text-muted">
+      <span aria-live="polite">{text}</span>
+      {more && (
+        <Button small disabled={busy} onClick={onAll}>
+          {busy ? "Selecting…" : total > max ? `Select the first ${max} of ${total}` : `Select all ${total}`}
+        </Button>
+      )}
+    </div>
   );
 }
 

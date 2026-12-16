@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { api, ApiError, qs } from "@/lib/api";
-import { canLink, featuredArtistError, featureNote, pickBlock, type Feature, type FeaturedView } from "@/lib/featuredArtists";
+import { attachNote, canLink, featuredArtistError, featureNote, pickBlock, type Feature, type FeaturedView } from "@/lib/featuredArtists";
 import type { ArtistList } from "@/lib/types";
 import { useApi, useDebounced } from "@/lib/useApi";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -52,7 +52,8 @@ export function FeaturedArtistsCard({ releaseId, mainArtistId, onChanged }: { re
   async function link(place: Place, artistId: string, name: string) {
     setLinking(true);
     try {
-      took(await api<FeaturedView>(place.path, { method: "POST", body: { artistId } }), `${name} now links to their profile`);
+      const v = await api<FeaturedView>(place.path, { method: "POST", body: { artistId } });
+      took(v, attachNote(v, artistId, name, "linked"));
     } catch (e) {
       toast(explain(e), "error");
       reload();
@@ -73,7 +74,9 @@ export function FeaturedArtistsCard({ releaseId, mainArtistId, onChanged }: { re
         <Loading />
       ) : (
         <>
-          <p className="mb-2 text-xs text-muted">Guests show after the main artist in the app, and listeners can open their profiles.</p>
+          <p className="mb-2 text-xs text-muted">
+            Guests show after the main artist in the app. Their name opens their profile only after they approve; <Link href="/credit-links" className="underline hover:text-ink">see the requests</Link>.
+          </p>
           <ul className="divide-y divide-line">
             {places.map((place, i) => (
               <li key={place.path} className="flex flex-wrap items-center gap-2 py-2.5">
@@ -124,9 +127,9 @@ export function FeaturedArtistsCard({ releaseId, mainArtistId, onChanged }: { re
           <Picker
             place={target}
             mainArtistId={mainArtistId}
-            onDone={(v, name) => {
+            onDone={(v, name, artistId) => {
               setAdding(null);
-              took(v, `${name} added`);
+              took(v, attachNote(v, artistId, name, "added"));
             }}
           />
         )}
@@ -152,7 +155,7 @@ export function FeaturedArtistsCard({ releaseId, mainArtistId, onChanged }: { re
   );
 }
 
-function Picker({ place, mainArtistId, onDone }: { place: Place; mainArtistId: string; onDone: (v: FeaturedView, name: string) => void }) {
+function Picker({ place, mainArtistId, onDone }: { place: Place; mainArtistId: string; onDone: (v: FeaturedView, name: string, artistId: string) => void }) {
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -188,7 +191,7 @@ function Picker({ place, mainArtistId, onDone }: { place: Place; mainArtistId: s
                     setBusy(true);
                     setError("");
                     try {
-                      onDone(await api<FeaturedView>(place.path, { method: "POST", body: { artistId: a.id } }), a.name);
+                      onDone(await api<FeaturedView>(place.path, { method: "POST", body: { artistId: a.id } }), a.name, a.id);
                     } catch (e) {
                       setError(explain(e));
                       setBusy(false);

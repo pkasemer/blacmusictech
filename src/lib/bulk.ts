@@ -1,8 +1,12 @@
 // Publishing several releases at once: one request each, in order, so every release is checked and audited on its own
 // and one refusal never blocks the others.
 
-import { ApiError } from "./api";
-import type { ReleaseRow } from "./types";
+import { api, ApiError, qs } from "./api";
+import type { ReleaseList, ReleaseRow } from "./types";
+
+/** The most releases that can be ticked at once, however many match. */
+export const MAX_PICK = 500;
+const PAGE = 100;
 
 export interface BulkItem {
   id: string;
@@ -26,6 +30,19 @@ export function whyNotSelectable(r: Pick<ReleaseRow, "visibility" | "takenDown" 
   if (r.visibility === "public") return "Already public";
   if (r.trackCount === 0) return "No tracks yet";
   return null;
+}
+
+/** Every publishable release that matches the filters, across all pages, up to MAX_PICK. `total` counts all matches. */
+export async function everyPublishable(filter: Record<string, string>): Promise<BulkItem[]> {
+  const found = new Map<string, BulkItem>();
+  for (let offset = 0; offset < MAX_PICK * 4; offset += PAGE) {
+    const page = await api<ReleaseList>(`/releases${qs({ ...filter, limit: PAGE, offset })}`);
+    for (const r of page.releases) {
+      if (!whyNotSelectable(r)) found.set(r.id, { id: r.id, title: r.title, artistName: r.artistName });
+    }
+    if (found.size >= MAX_PICK || offset + PAGE >= page.total || page.releases.length === 0) break;
+  }
+  return [...found.values()].slice(0, MAX_PICK);
 }
 
 export function publishProblem(code: string, fallback: string): string {

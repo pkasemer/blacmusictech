@@ -8,7 +8,7 @@ import { useToast } from "@/components/Shell";
 import { Badge, Button, Empty, ErrorBox, Field, Input, Loading, PageHeader, Select, Table, Td, Th } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
 import { fmtDate, fmtDateTime } from "@/lib/format";
-import { keyState, type ApiKey, type ApiKeyList, type CreatedApiKey } from "@/lib/imports";
+import { DEFAULT_SCOPES, KEY_SCOPES, keyState, scopeLabel, scopeProblem, type ApiKey, type ApiKeyList, type CreatedApiKey } from "@/lib/imports";
 import { useApi } from "@/lib/useApi";
 
 const EXPIRY = [
@@ -19,26 +19,32 @@ const EXPIRY = [
   { days: 365, label: "1 year" },
 ];
 
-const WARNING =
+const IMPORT_WARNING =
   "Whoever has this key can import songs until it expires or you revoke it: it can create artists and releases, and can publish them to listeners straight away. It opens nothing else (no accounts, no other admin pages).";
+const WIDER_WARNING =
+  "Whoever has this key can do everything ticked below as you, until it expires or you revoke it, and every change is recorded under its name. Whatever you leave unticked stays closed. A key never opens accounts, bans, reviews, notifications, other keys, enquiries or sweepers.";
 
 function CreateForm({ onCreated, onClose }: { onCreated: (k: CreatedApiKey) => void; onClose: () => void }) {
   const [name, setName] = useState("");
   const [days, setDays] = useState(7);
+  const [scopes, setScopes] = useState<string[]>(DEFAULT_SCOPES);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const a = useId();
   const b = useId();
+  const problem = scopeProblem(scopes);
+  const importOnly = scopes.length === 1 && scopes[0] === "import";
   return (
     <form
       className="space-y-4"
       onSubmit={async (e) => {
         e.preventDefault();
-        if (!name.trim() || busy) return;
+        if (!name.trim() || busy || problem) return;
         setBusy(true);
         setError("");
         try {
-          onCreated(await api<CreatedApiKey>("/api-keys", { method: "POST", body: { name: name.trim(), expiresInDays: days } }));
+          // an import-only key is what an older server makes anyway, so it is not sent
+          onCreated(await api<CreatedApiKey>("/api-keys", { method: "POST", body: { name: name.trim(), expiresInDays: days, ...(importOnly ? {} : { scopes }) } }));
         } catch (err) {
           setError(err instanceof ApiError ? err.message : "Could not create the key.");
           setBusy(false);
@@ -47,11 +53,38 @@ function CreateForm({ onCreated, onClose }: { onCreated: (k: CreatedApiKey) => v
     >
       <div className="flex gap-2.5 rounded-control border border-warning/40 bg-warning/10 p-3 text-sm text-warning-ink">
         <IShieldAlert size={18} className="mt-0.5 shrink-0" />
-        <p>{WARNING}</p>
+        <p>{importOnly ? IMPORT_WARNING : WIDER_WARNING}</p>
       </div>
       <Field label="Name" htmlFor={a} hint="What or who will use it, so you can recognise and revoke it later (1–60 characters)">
         <Input id={a} value={name} maxLength={60} autoFocus placeholder="LuoTunes loader" onChange={(e) => setName(e.target.value)} />
       </Field>
+      <fieldset className="space-y-1">
+        <legend className="mb-1 text-xs font-medium text-ink">What the key may do</legend>
+        <ul className="divide-y divide-line rounded-control border border-line">
+          {KEY_SCOPES.map((s) => (
+            <li key={s.value}>
+              <label className="flex cursor-pointer items-start gap-2.5 px-3 py-2 text-sm hover:bg-sunken/50">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 size-4 accent-primary"
+                  checked={scopes.includes(s.value)}
+                  onChange={(e) => setScopes((old) => (e.target.checked ? [...old, s.value] : old.filter((v) => v !== s.value)))}
+                />
+                <span>
+                  <span className="font-medium">{s.label}</span>
+                  {s.risky && <span className="ml-2 text-[11px] font-medium text-warning-ink">Changes things</span>}
+                  <span className="block text-xs text-muted">{s.what}</span>
+                </span>
+              </label>
+            </li>
+          ))}
+        </ul>
+        {problem && (
+          <p role="alert" className="text-xs text-danger-ink">
+            {problem}
+          </p>
+        )}
+      </fieldset>
       <Field label="Expires after" htmlFor={b} hint="Choose the shortest time the job needs. A running import finishes even if its key expires.">
         <Select id={b} value={days} onChange={(e) => setDays(Number(e.target.value))}>
           {EXPIRY.map((x) => (
@@ -64,7 +97,7 @@ function CreateForm({ onCreated, onClose }: { onCreated: (k: CreatedApiKey) => v
       {error && <ErrorBox error={error} />}
       <div className="flex justify-end gap-2">
         <Button onClick={onClose}>Cancel</Button>
-        <Button type="submit" variant="primary" disabled={!name.trim() || busy}>
+        <Button type="submit" variant="primary" disabled={!name.trim() || busy || !!problem}>
           {busy ? "Creating…" : "Create key"}
         </Button>
       </div>
@@ -94,7 +127,7 @@ function Reveal({ created, onDone }: { created: CreatedApiKey; onDone: () => voi
       <p className="text-sm">
         Copy the key for <strong>{created.name}</strong> now. <strong>You will not be able to see it again</strong>: the server keeps only a fingerprint of it. It expires {fmtDateTime(created.expiresAt)}.
       </p>
-      <Field label="Import key" htmlFor={id} hint="Send it as  Authorization: Bearer <key>. Give it to the script, never your password, and do not put it in chat, email or code.">
+      <Field label="API key" htmlFor={id} hint="Send it as  Authorization: Bearer <key>. Give it to the script, never your password, and do not put it in chat, email or code.">
         <div className="flex gap-2">
           <Input id={id} ref={input} readOnly value={created.key} className="font-mono text-xs" onFocus={(e) => e.currentTarget.select()} autoComplete="off" spellCheck={false} data-1p-ignore data-lpignore="true" />
           <Button variant="primary" onClick={copy}>
@@ -133,7 +166,7 @@ export default function ApiKeysPage() {
     <>
       <PageHeader
         title="API keys"
-        subtitle="Keys let a script import songs without your password. A key opens only the bulk import routes."
+        subtitle="Keys let a script or an automated manager work without your password. Each key is limited to the things you tick when you make it."
         actions={
           <Button variant="primary" onClick={() => setCreating(true)}>
             <IPlus size={14} /> New key
@@ -142,7 +175,7 @@ export default function ApiKeysPage() {
       />
       {q.error && <ErrorBox error={q.error} onRetry={q.reload} />}
       {!q.data && !q.error && <Loading />}
-      {q.data && keys.length === 0 && <Empty icon={<IKey size={20} />}>No keys yet. Create one when a script needs to import a catalogue.</Empty>}
+      {q.data && keys.length === 0 && <Empty icon={<IKey size={20} />}>No keys yet. Create one when a script needs to import a catalogue or a manager needs to work on it.</Empty>}
       {keys.length > 0 && (
         <>
           <p className="mb-2 text-xs text-muted">
@@ -152,6 +185,7 @@ export default function ApiKeysPage() {
             <thead>
               <tr>
                 <Th>Name</Th>
+                <Th>Can do</Th>
                 <Th>State</Th>
                 <Th>Last used</Th>
                 <Th>Expires</Th>
@@ -167,6 +201,15 @@ export default function ApiKeysPage() {
                     <Td>
                       <div className="font-medium">{k.name}</div>
                       <code className="text-[11px] text-muted">{k.prefix}…</code>
+                    </Td>
+                    <Td>
+                      <div className="flex max-w-64 flex-wrap gap-1">
+                        {(k.scopes?.length ? k.scopes : DEFAULT_SCOPES).map((sc) => (
+                          <Badge key={sc} tone={sc === "destructive" ? "red" : "gray"}>
+                            {scopeLabel(sc)}
+                          </Badge>
+                        ))}
+                      </div>
                     </Td>
                     <Td>
                       <StateBadge k={k} />
@@ -193,7 +236,7 @@ export default function ApiKeysPage() {
         </>
       )}
 
-      <Modal open={creating} title="New import key" onClose={() => setCreating(false)} wide>
+      <Modal open={creating} title="New API key" onClose={() => setCreating(false)} wide>
         {creating && (
           <CreateForm
             onClose={() => setCreating(false)}

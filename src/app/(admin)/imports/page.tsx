@@ -1,12 +1,14 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState, type ReactNode } from "react";
+import { SelectBox } from "@/components/BulkPublish";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { IImport, IKey, IRefresh } from "@/components/icons";
 import { Chips, JobStatusBadge } from "@/components/import-parts";
 import { useToast } from "@/components/Shell";
-import { Button, Card, Empty, ErrorBox, Loading, PageHeader, Progress, Table, Td, Th, Tile, cx } from "@/components/ui";
+import { Button, Card, Dot, Empty, ErrorBox, Input, Loading, PageHeader, Progress, Table, Td, Th, Tile, cx } from "@/components/ui";
 import { api } from "@/lib/api";
 import { fmtDateTime, fmtNum } from "@/lib/format";
 import { SECONDS_PER_SONG, buildQueue, finishedCount, finishedSource, matchesFinished, mergeLists, roughly, startedInOrder, type FinishedFilter, type Queue, type SongRef } from "@/lib/importQueue";
@@ -90,7 +92,14 @@ export default function ImportsPage() {
   const unfinished = useApi<ImportList>("/imports?state=unfinished");
   const toast = useToast();
   const [cancelling, setCancelling] = useState<ImportJob | null>(null);
-  const [view, setView] = useState<"queue" | "finished">("queue");
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(() => new Set());
+  const [cancellingMany, setCancellingMany] = useState(false);
+  const [search, setSearch] = useState("");
+  // the tab lives in the address, so a reload or the back button returns to it and the tiles can link to it
+  const router = useRouter();
+  const params = useSearchParams();
+  const view: "queue" | "finished" = params.get("view") === "finished" ? "finished" : "queue";
+  const setView = (v: "queue" | "finished") => router.replace(v === "finished" ? "/imports?view=finished" : "/imports", { scroll: false });
   const [filter, setFilter] = useState<FinishedFilter>("all");
   const [shown, setShown] = useState(FINISHED_STEP);
   const [want, setWant] = useState(100);
@@ -112,10 +121,23 @@ export default function ImportsPage() {
   const loaded = source.kind === "loading" ? [] : source.rows;
   const more = source.kind === "server" && source.total > loaded.length;
   const hidden = source.kind === "recent" && !source.complete;
-  const finished = loaded.filter((j) => matchesFinished(j, filter));
+  const needle = search.trim().toLowerCase();
+  const finished = loaded.filter((j) => matchesFinished(j, filter) && (!needle || j.artist.toLowerCase().includes(needle)));
   const count = (f: FinishedFilter) => loaded.filter((j) => matchesFinished(j, f)).length;
   const problems = count("problems");
   const unfinishedCount = queue.running.length + queue.queued.length + queue.awaitingFiles.length;
+  // only imports still listed as not started can be ticked, so a tick never outlives its row
+  const waiting = queue.awaitingFiles;
+  const tickedJobs = waiting.filter((j) => ticked.has(j.jobId));
+  const tick = (ids: string[], on: boolean) =>
+    setTicked((old) => {
+      const next = new Set(old);
+      for (const id of ids) {
+        if (on) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
 
   const cancelButton = (j: ImportJob) => (
     <Button small variant="ghost" onClick={() => setCancelling(j)}>
@@ -127,7 +149,16 @@ export default function ImportsPage() {
     <>
       <PageHeader
         title="Imports"
-        subtitle="What a script is importing: what is being worked on, what comes next, and what is done."
+        subtitle={
+          <>
+            What a script is importing: what is being worked on, what comes next, and what is done.
+            {live && (
+              <span className="ml-3 align-middle">
+                <Dot tone="green">Updating every 15 seconds</Dot>
+              </span>
+            )}
+          </>
+        }
         actions={
           <>
             <Link href="/api-keys">
@@ -147,11 +178,12 @@ export default function ImportsPage() {
       {jobs.length > 0 && (
         <>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <Tile label="Songs importing now" value={fmtNum(queue.now.length)} />
-            <Tile label="Songs waiting in the queue" value={fmtNum(queue.songsWaiting)} sub={queue.songsWaiting > 0 ? `${roughly((queue.songsWaiting + queue.now.length) * SECONDS_PER_SONG)} to get through` : undefined} />
-            <Tile label="Imports not started yet" value={fmtNum(queue.awaitingFiles.length)} />
+            <Tile label="Songs importing now" value={fmtNum(queue.now.length)} href="/imports" />
+            <Tile label="Songs waiting in the queue" value={fmtNum(queue.songsWaiting)} href="/imports" sub={queue.songsWaiting > 0 ? `${roughly((queue.songsWaiting + queue.now.length) * SECONDS_PER_SONG)} to get through` : undefined} />
+            <Tile label="Imports not started yet" value={fmtNum(queue.awaitingFiles.length)} href="/imports" />
             <Tile
               label="Finished imports"
+              href="/imports?view=finished"
               value={finishedCount(source)}
               sub={hidden ? "Older ones cannot be listed yet" : source.kind === "error" ? "Could not read them all" : problems > 0 ? `${problems} with problems${more ? ` in the newest ${loaded.length}` : ""}` : undefined}
               tone={problems > 0 ? "warn" : undefined}
@@ -215,9 +247,32 @@ export default function ImportsPage() {
 
                 {queue.awaitingFiles.length > 0 && (
                   <Section title={`Not started yet (${queue.awaitingFiles.length})`} hint="Not in the queue. The script may still be sending files, or the server may have refused to start the import, for example because disk space is short. Don’t create it again while it is listed here. An import not started within 24 hours is cancelled.">
+                    {tickedJobs.length > 0 && (
+                      <div role="region" aria-label="Selected imports" className="mb-2 flex flex-wrap items-center gap-3 rounded-control border border-primary/30 bg-primary-soft px-3 py-2 text-sm">
+                        <span className="font-medium" aria-live="polite">
+                          {tickedJobs.length} selected
+                        </span>
+                        <div className="ml-auto flex gap-2">
+                          <Button small onClick={() => setTicked(new Set())}>
+                            Clear
+                          </Button>
+                          <Button small variant="danger" onClick={() => setCancellingMany(true)}>
+                            Cancel {tickedJobs.length}…
+                          </Button>
+                        </div>
+                      </div>
+                    )}
                     <Table>
                       <thead>
                         <tr>
+                          <Th className="w-10">
+                            <SelectBox
+                              label="Select every import that has not started"
+                              checked={tickedJobs.length === waiting.length}
+                              mixed={tickedJobs.length > 0}
+                              onChange={(on) => tick(waiting.map((j) => j.jobId), on)}
+                            />
+                          </Th>
                           <Th>Artist</Th>
                           <Th>Songs</Th>
                           <Th>Created</Th>
@@ -225,8 +280,11 @@ export default function ImportsPage() {
                         </tr>
                       </thead>
                       <tbody>
-                        {queue.awaitingFiles.map((j) => (
-                          <tr key={j.jobId} className="hover:bg-sunken/50">
+                        {waiting.map((j) => (
+                          <tr key={j.jobId} className={ticked.has(j.jobId) ? "bg-primary-soft/40" : "hover:bg-sunken/50"}>
+                            <Td>
+                              <SelectBox label={`Select the ${j.artist} import`} checked={ticked.has(j.jobId)} onChange={(on) => tick([j.jobId], on)} />
+                            </Td>
                             <Td>
                               <JobLink j={j} />
                             </Td>
@@ -256,7 +314,8 @@ export default function ImportsPage() {
                 </div>
               )}
               {loaded.length > 0 && (
-                <div className="mb-3">
+                <div className="mb-3 flex flex-wrap items-center gap-2">
+                  <Input aria-label="Search finished imports by artist" className="w-56" placeholder="Search by artist" value={search} onChange={(e) => (setSearch(e.target.value), setShown(FINISHED_STEP))} />
                   <Chips
                     label="Result"
                     value={filter}
@@ -327,6 +386,27 @@ export default function ImportsPage() {
           )}
         </>
       )}
+      <ConfirmDialog
+        open={cancellingMany}
+        title={`Cancel ${tickedJobs.length} import${tickedJobs.length === 1 ? "" : "s"}?`}
+        description="None of them has started, so nothing was added. The files already uploaded for them are removed, and the script has to start new imports."
+        confirmLabel={`Cancel ${tickedJobs.length}`}
+        onClose={() => setCancellingMany(false)}
+        onConfirm={async () => {
+          let done = 0;
+          for (const j of tickedJobs) {
+            try {
+              await api(`/imports/${j.jobId}`, { method: "DELETE" });
+              done++;
+              tick([j.jobId], false);
+            } catch {
+              break;
+            }
+          }
+          toast(done === tickedJobs.length ? `Cancelled ${done} import${done === 1 ? "" : "s"}` : `Cancelled ${done} of ${tickedJobs.length}. The rest could not be cancelled; try again.`, done === tickedJobs.length ? undefined : "error");
+          reload();
+        }}
+      />
       <ConfirmDialog
         open={!!cancelling}
         title={`Cancel the ${cancelling?.artist ?? ""} import?`}

@@ -41,6 +41,9 @@ import {
   Server,
   Settings,
   Share2,
+  SkipBack,
+  SkipForward,
+  Link2,
   ShieldCheck,
   Sparkles,
   Star,
@@ -101,6 +104,9 @@ export const ISearch = make(Search);
 export const IServer = make(Server);
 export const ISettings = make(Settings);
 export const IShare = make(Share2);
+export const ISkipBack = make(SkipBack);
+export const ISkipNext = make(SkipForward);
+export const ILink = make(Link2);
 export const IShield = make(ShieldCheck);
 export const ISparkles = make(Sparkles);
 export const IStar = make(Star);

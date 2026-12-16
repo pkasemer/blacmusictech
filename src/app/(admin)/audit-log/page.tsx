@@ -37,7 +37,7 @@ export default function AuditLogPage() {
         <Input aria-label="Administrator" className="max-w-[14rem]" placeholder="Administrator email" value={actor} onChange={(e) => reset(setActor)(e.target.value)} />
         <Select aria-label="Action" value={action} onChange={(e) => reset(setAction)(e.target.value)}>
           <option value="">Any action</option>
-          {["login", "login_failed", "user", "artist", "release", "track", "playlist", "section", "upload", "apikey", "import"].map((a) => (
+          {["login", "login_failed", "user", "artist", "release", "track", "playlist", "section", "upload", "apikey", "import", "notification"].map((a) => (
             <option key={a} value={a}>
               {a === "login" || a === "login_failed" ? a.replace("_", " ") : `${a} actions`}
             </option>
@@ -45,7 +45,7 @@ export default function AuditLogPage() {
         </Select>
         <Select aria-label="Target" value={targetType} onChange={(e) => reset(setTargetType)(e.target.value)}>
           <option value="">Any target</option>
-          {["user", "artist", "release", "track", "playlist", "section", "apikey", "import"].map((a) => (
+          {["user", "artist", "release", "track", "playlist", "section", "apikey", "import", "notification"].map((a) => (
             <option key={a} value={a}>
               {a}
             </option>

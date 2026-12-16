@@ -11,6 +11,8 @@ export interface ApiKey {
   expiresAt: string;
   revokedAt: string | null;
   lastUsedAt: string | null;
+  /** what the key may do; absent on an older server, where every key can only import */
+  scopes?: string[];
 }
 export interface ApiKeyList {
   keys: ApiKey[];
@@ -20,10 +22,38 @@ export interface CreatedApiKey {
   id: string;
   name: string;
   prefix: string;
-  scope: string;
+  scope?: string;
+  scopes?: string[];
   expiresAt: string;
   key: string;
 }
+
+export interface KeyScope {
+  value: string;
+  label: string;
+  what: string;
+  /** a scope that changes or removes things, so it gets a stronger warning */
+  risky?: boolean;
+}
+/** What a key can be allowed to do. A key acts as the administrator who made it. */
+export const KEY_SCOPES: KeyScope[] = [
+  { value: "import", label: "Import songs", what: "Create artists and releases from a script and check for duplicates." },
+  { value: "catalogue:read", label: "Read the catalogue", what: "List artists, releases and songs, export the catalogue, see server status and listening totals." },
+  { value: "editorial:write", label: "Edit playlists and sections", what: "Create and change playlists and sections, add songs, reorder, set covers.", risky: true },
+  { value: "metadata:write", label: "Edit releases, songs and artists", what: "Change titles, genres, release dates, explicit flags, rights and artist profiles.", risky: true },
+  { value: "publish", label: "Publish and unpublish", what: "Put releases and playlists in front of listeners or take them down.", risky: true },
+  { value: "destructive", label: "Delete and merge", what: "Always used together with another scope: delete releases, playlists and sections, and merge artists. Cannot be undone.", risky: true },
+];
+export const DEFAULT_SCOPES = ["import"];
+
+/** Why a choice of scopes cannot be used, or "" when it can. */
+export function scopeProblem(scopes: string[]): string {
+  if (scopes.length === 0) return "Choose at least one thing the key may do.";
+  if (scopes.length === 1 && scopes[0] === "destructive") return "Delete and merge works only together with another scope, such as Edit releases, songs and artists.";
+  return "";
+}
+
+export const scopeLabel = (value: string) => KEY_SCOPES.find((s) => s.value === value)?.label ?? value;
 
 export type KeyState = "active" | "expired" | "revoked";
 

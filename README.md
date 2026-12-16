@@ -172,6 +172,10 @@ On the artist page, **All / Drafts / Scheduled / Public** (with counts), a title
 
 On a release page, **Featured artists** adds an existing Blac artist as a guest on every song or on one song, and removes them. Only features added here link to the guest's profile in the app; a name the release's own artist typed shows as text, and **Link profile** turns it into a linked one. Needs the Backend's `featured-artists` routes (migration `0040`); on an older server the card says so.
 
+## Player, mix and autoplay
+
+The bar at the bottom plays public songs (play buttons on releases, playlists and suggestions). Like the app, it follows the last song with songs like it (**Autoplay**, on by default, switch kept in the browser; it looks 30% into the last song), and the sparkle button **starts a mix** from the song playing, replacing what was coming. Previous, Next and the queue list work as usual. The Backend chooses the songs (`POST /v1/mixes`, through `POST /api/mixes`); nothing played here is reported as listening. Logic: `src/lib/player.ts`.
+
 ## Suspension reasons and appeals
 
 Banning a user takes a team reason and, optionally, a separate reason shown to the person. Their request for a review arrives in **Enquiries** as an appeal, with a link to the account; unbanning is done there. Needs the Backend appeal changes.

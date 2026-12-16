@@ -2,14 +2,14 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArtistFilter, type PickedArtist } from "@/components/ArtistFilter";
 import { BulkBar, BulkDialog, type BulkKind } from "@/components/BulkMetadata";
-import { SelectBox } from "@/components/BulkPublish";
+import { SelectAllRow, SelectBox } from "@/components/BulkPublish";
 import { Chips } from "@/components/import-parts";
 import { MetadataStatusBadge } from "@/components/metadata-parts";
 import { useToast } from "@/components/Shell";
-import { Button, Empty, ErrorBox, Input, Loading, PageHeader, Pagination, Select, Table, Td, Th } from "@/components/ui";
+import { Badge, Button, Empty, ErrorBox, Input, Loading, PageHeader, Pagination, Select, Table, Td, Th } from "@/components/ui";
 import { qs } from "@/lib/api";
 import { QUEUES, REQUIRED_LABEL, type Queue, type QueueList, type Taxonomy } from "@/lib/metadata";
 import { everyTrackId, MAX_SELECT } from "@/lib/bulkMetadata";
@@ -54,7 +54,20 @@ export default function MetadataReviewPage() {
       return { key, ids: next };
     });
   const clear = () => setPicked({ key, ids: NONE });
-  const all = Math.min(data?.total ?? 0, MAX_SELECT);
+  // Shift-click ticks (or unticks) everything between the last row clicked and this one
+  const anchor = useRef<number | null>(null);
+  const pick = (row: number, on: boolean, shift?: boolean) => {
+    const from = shift && anchor.current !== null ? anchor.current : row;
+    select(shown.slice(Math.min(from, row), Math.max(from, row) + 1), on);
+    anchor.current = row;
+  };
+  // with no queue in the address, open the first queue that has something in it rather than an empty one
+  const counts = data?.counts;
+  useEffect(() => {
+    if (asked || !counts || counts[queue] > 0) return;
+    const first = QUEUES.find((x) => counts[x.value] > 0);
+    if (first) router.replace(`/metadata?queue=${first.value}`);
+  }, [asked, counts, queue, router]);
   // the last tracks of a page left the queue: go back to the start rather than show an empty page
   if (offset > 0 && !list.loading && data && data.tracks.length === 0) setOffset(0);
 
@@ -107,13 +120,7 @@ export default function MetadataReviewPage() {
           {data && data.tracks.length > 0 && (
             <>
               <BulkBar count={selected.length} elsewhere={selected.length - onPage} onChange={() => setBulk("change")} onVerify={() => setBulk("verify")} onClear={clear} />
-              {data.total > shown.length && selected.length < all && (
-                <div className="mb-2 text-right">
-                  <Button small variant="ghost" disabled={gathering} onClick={() => void selectAll()}>
-                    {gathering ? "Selecting…" : data.total > MAX_SELECT ? `Select the first ${MAX_SELECT} of ${data.total}` : `Select all ${data.total}`}
-                  </Button>
-                </div>
-              )}
+              <SelectAllRow total={data.total} shown={shown.length} onPage={onPage} selected={selected.length} max={MAX_SELECT} noun="tracks" busy={gathering} onAll={() => void selectAll()} />
               <Table>
                 <thead>
                   <tr>
@@ -128,10 +135,10 @@ export default function MetadataReviewPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {data.tracks.map((t) => (
-                    <tr key={t.trackId} className="hover:bg-sunken/50">
+                  {data.tracks.map((t, row) => (
+                    <tr key={t.trackId} className={ticked.has(t.trackId) ? "bg-primary-soft/40" : "hover:bg-sunken/50"}>
                       <Td>
-                        <SelectBox label={`Select ${t.title}`} checked={ticked.has(t.trackId)} onChange={(on) => select([t.trackId], on)} />
+                        <SelectBox label={`Select ${t.title}`} checked={ticked.has(t.trackId)} onChange={(on, shift) => pick(row, on, shift)} />
                       </Td>
                       <Td>
                         <div className="font-medium">{t.title}</div>
@@ -142,7 +149,19 @@ export default function MetadataReviewPage() {
                           {t.releaseTitle}
                         </Link>
                       </Td>
-                      <Td className="text-sm text-muted">{t.missingRequired.length ? t.missingRequired.map((f) => REQUIRED_LABEL[f] ?? f).join(", ") : "–"}</Td>
+                      <Td>
+                        {t.missingRequired.length ? (
+                          <div className="flex flex-wrap gap-1">
+                            {t.missingRequired.map((f) => (
+                              <Badge key={f} tone="amber">
+                                {REQUIRED_LABEL[f] ?? f}
+                              </Badge>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-muted">–</span>
+                        )}
+                      </Td>
                       <Td>
                         <MetadataStatusBadge status={t.status} />
                       </Td>

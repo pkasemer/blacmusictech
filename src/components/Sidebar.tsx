@@ -6,10 +6,11 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
 import { favorites, recents, type SavedItem } from "@/lib/listStore";
+import { CREDIT_LINKS_CHANGED, type CreditLinkList } from "@/lib/creditLinks";
 import { INQUIRIES_CHANGED, type InquiryList } from "@/lib/inquiries";
 import { REVIEWS_CHANGED, type ReviewList } from "@/lib/reviews";
 import { useApi, usePoll } from "@/lib/useApi";
-import { ICheck, IFolder, IActivity, IServer, IImport, IKey, IDashboard, IDisc, IKeyboard, ILayers, ILogOut, IMic, IMore, IPlaylist, IPlus, IScroll, ISearch, IShield, IStar, ITrend, IUsers, IClock, IVolume, IMail } from "./icons";
+import { ICheck, IFolder, IActivity, IServer, IImport, IKey, IDashboard, IDisc, IKeyboard, ILayers, ILogOut, IMic, IMore, IPlaylist, IPlus, IScroll, ISearch, IShield, IStar, ITrend, IUsers, IClock, IVolume, IMail, IBell, ILink } from "./icons";
 import { Menu } from "./menu";
 import { Avatar, Kbd, cx } from "./ui";
 
@@ -25,6 +26,7 @@ const GROUPS: { title: string; items: NavItem[] }[] = [
       { href: "/", label: "Dashboard", icon: <IDashboard /> },
       { href: "/reviews", label: "Reviews", icon: <ICheck /> },
       { href: "/enquiries", label: "Enquiries", icon: <IMail /> },
+      { href: "/notifications", label: "Notifications", icon: <IBell /> },
       { href: "/verifications", label: "Verifications", icon: <IShield /> },
     ],
   },
@@ -38,6 +40,7 @@ const GROUPS: { title: string; items: NavItem[] }[] = [
       { href: "/metadata", label: "Metadata review", icon: <ICheck /> },
       { href: "/taxonomy", label: "Metadata lists", icon: <IFolder /> },
       { href: "/artists", label: "Artists", icon: <IMic /> },
+      { href: "/credit-links", label: "Credit links", icon: <ILink /> },
       { href: "/sweepers", label: "Sweepers", icon: <IVolume /> },
     ],
   },
@@ -121,7 +124,8 @@ export function Sidebar({
   const recent = recents.use().filter((r) => !favs.some((f) => f.href === r.href)).slice(0, 5);
   const reviews = useWaiting<ReviewList>("/reviews?status=pending&limit=1", REVIEWS_CHANGED, pathname);
   const inquiries = useWaiting<InquiryList>("/inquiries?limit=1", INQUIRIES_CHANGED, pathname);
-  const counts: Record<string, number> = { "/reviews": reviews?.pending ?? 0, "/enquiries": inquiries?.counts.new ?? 0 };
+  const links = useWaiting<CreditLinkList>("/credit-links?status=pending&limit=1", CREDIT_LINKS_CHANGED, pathname);
+  const counts: Record<string, number> = { "/reviews": reviews?.pending ?? 0, "/enquiries": inquiries?.counts.new ?? 0, "/credit-links": links?.counts?.pending ?? 0 };
   const isActive = (href: string) => (href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`));
 
   const saved = (title: string, list: SavedItem[], icon: ReactNode) =>

@@ -277,6 +277,16 @@ export function createMock(opts: MockOptions = {}): Mock {
   };
 
   const actorOf = (u: User) => ({ id: u.id, email: u.email });
+  // push notifications: the phones that have the app, and what the team has written
+  const pushDevices = [
+    { user: "u1", platform: "ios", languages: ["lug"], mode: "familiar" },
+    { user: "u1", platform: "android", languages: ["lug"], mode: "familiar" },
+    { user: "u2", platform: "android", languages: ["ach", "lug"], mode: "explore_more" },
+    { user: "u3", platform: "android", languages: [] as string[], mode: "" },
+    { user: "u4", platform: "ios", languages: ["eng"], mode: "everything_uganda" },
+  ];
+  let pushSeq = 0;
+  const pushCampaigns: { id: string; title: string; body: string; type: string; linkId: string; audience: Record<string, string>; status: string; sendAt: string; createdAt: string; createdBy: string; queuedAt: string | null; cancelledAt: string | null; cancelledBy: string; users: number; devices: number; counts: { queued: number; sent: number; failed: number; invalidToken: number } }[] = [];
   const addAudit = (actor: User, action: string, targetType: string, targetId: string, targetLabel: string, reason = "", details?: Record<string, unknown>) => {
     state.audit.push({ id: ++auditSeq, at: new Date().toISOString(), actor: actorOf(actor), action, targetType, targetId, targetLabel, reason, details });
   };
@@ -377,8 +387,24 @@ export function createMock(opts: MockOptions = {}): Mock {
       ],
     },
   }));
-  type Guest = { creditId: string; releaseId: string; trackId: string; artistId?: string; name: string; addedByTeam: boolean };
+  // link: whether the name opens the artist's profile; only the owner of a profile approves it (the team, for a profile nobody owns)
+  type Guest = { creditId: string; releaseId: string; trackId: string; artistId?: string; name: string; addedByTeam: boolean; link: "pending" | "approved" | "declined"; createdAt: string; decidedAt?: string; decidedBy?: "artist" | "team" };
   const guests: Guest[] = [];
+  {
+    // a few requests so the credit links page has something to show: owned and unowned profiles, waiting and declined
+    const owned = state.artists.filter((a) => a.ownerUserId);
+    const unowned = state.artists.filter((a) => !a.ownerUserId);
+    const seed = (i: number, pool: Artist[], link: Guest["link"]) => {
+      const rel = state.releases[i];
+      const a = pool.find((x) => x.id !== rel?.artistId);
+      if (!rel || !a) return;
+      const at = new Date(Date.now() - (i + 1) * 3_600_000 * 5).toISOString();
+      guests.push({ creditId: "crd_seed" + i, releaseId: rel.id, trackId: "", artistId: a.id, name: a.name, addedByTeam: link === "approved", link, createdAt: at, ...(link === "pending" ? {} : { decidedAt: at, decidedBy: "artist" as const }) });
+    };
+    seed(0, owned.length ? owned : unowned, "pending");
+    seed(1, unowned.length ? unowned : owned, "pending");
+    seed(2, owned.length ? owned : unowned, "declined");
+  }
   const releaseProgress = (r: Release) => {
     const views = releaseTracks(r.id).map(metaView);
     const n = (f: (s: string) => boolean) => views.filter((v) => f(v.status)).length;
@@ -508,10 +534,12 @@ export function createMock(opts: MockOptions = {}): Mock {
   const partSizeOf = (u: Upload, n: number) => (n === u.partCount ? u.sizeBytes - u.partSize * (u.partCount - 1) : u.partSize);
 
   // ---- import keys and bulk import runs
-  interface Key { id: string; name: string; prefix: string; createdBy: string; createdAt: string; expiresAt: string; revokedAt: string | null; lastUsedAt: string | null }
+  interface Key { id: string; name: string; prefix: string; createdBy: string; createdAt: string; expiresAt: string; revokedAt: string | null; lastUsedAt: string | null; scopes?: string[] }
   const day = (d: number) => new Date(now + d * DAY).toISOString();
+  const KEY_SCOPES = ["catalogue:read", "editorial:write", "publish", "metadata:write", "import", "destructive"];
   const keys: Key[] = [
-    { id: "key_active", name: "Catalogue loader", prefix: "blac_imp_Qx7pLm", createdBy: MOCK_ADMIN_EMAIL, createdAt: day(-3), expiresAt: day(27), revokedAt: null, lastUsedAt: day(-0.05) },
+    { id: "key_active", name: "Catalogue loader", prefix: "blac_imp_Qx7pLm", createdBy: MOCK_ADMIN_EMAIL, createdAt: day(-3), expiresAt: day(27), revokedAt: null, lastUsedAt: day(-0.05), scopes: ["import"] },
+    { id: "key_manager", name: "Blac manager", prefix: "blac_key_Rt4nWe", createdBy: MOCK_ADMIN_EMAIL, createdAt: day(-1), expiresAt: day(60), revokedAt: null, lastUsedAt: null, scopes: ["catalogue:read", "editorial:write", "publish"] },
     { id: "key_old", name: "October test", prefix: "blac_imp_a91kTz", createdBy: MOCK_ADMIN_EMAIL, createdAt: day(-40), expiresAt: day(-10), revokedAt: null, lastUsedAt: day(-12) },
     { id: "key_gone", name: "Shared with partner", prefix: "blac_imp_Mm20Pd", createdBy: MOCK_ADMIN_EMAIL, createdAt: day(-20), expiresAt: day(60), revokedAt: day(-2), lastUsedAt: null },
   ];
@@ -1061,6 +1089,66 @@ export function createMock(opts: MockOptions = {}): Mock {
       return ok({ ...x!, excerpt: x!.message.slice(0, 160) });
     }
 
+    // ---------------------------------------------------- notifications
+    if (p === "/notifications/audience" && m === "GET") {
+      const a = { platform: q.get("platform") || "", language: q.get("language") || "", mode: q.get("discoveryMode") || "" };
+      need(!a.platform || ["ios", "android"].includes(a.platform), 422, "validation_error", "platform must be ios or android");
+      need(!a.mode || ["familiar", "explore_more", "everything_uganda"].includes(a.mode), 422, "validation_error", "discoveryMode must be familiar, explore_more or everything_uganda");
+      const hit = pushDevices.filter((d) => (!a.platform || d.platform === a.platform) && (!a.language || d.languages.includes(a.language)) && (!a.mode || d.mode === a.mode));
+      return ok({ users: new Set(hit.map((d) => d.user)).size, devices: hit.length });
+    }
+    if (p === "/notifications" && m === "GET") {
+      const status = q.get("status") || "";
+      need(!status || ["scheduled", "sent", "cancelled"].includes(status), 422, "validation_error", "status must be scheduled, sent or cancelled");
+      const rank = (n: { status: string }) => (n.status === "scheduled" ? 0 : 1);
+      const rows = pushCampaigns
+        .filter((n) => !status || n.status === status)
+        .sort((a, b) => rank(a) - rank(b) || (a.status === "scheduled" ? a.sendAt.localeCompare(b.sendAt) : b.createdAt.localeCompare(a.createdAt)));
+      const { rows: page, total } = pageOf(rows, q);
+      const counts = { scheduled: 0, sent: 0, cancelled: 0 } as Record<string, number>;
+      for (const n of pushCampaigns) counts[n.status]!++;
+      return ok({ notifications: page, total, counts });
+    }
+    if (p === "/notifications" && m === "POST") {
+      const title = String(body.title ?? "").trim();
+      const text = String(body.body ?? "").trim();
+      need(title.length >= 1 && title.length <= 80, 422, "validation_error", "title must be 1-80 characters");
+      need(text.length >= 1 && text.length <= 300, 422, "validation_error", "message must be 1-300 characters");
+      const type = String(body.type ?? "");
+      need(["", "album", "artist", "playlist", "track"].includes(type), 422, "validation_error", "it can open an album, artist, playlist or track");
+      need(!type || !!String(body.id ?? "").trim(), 422, "validation_error", `give the id of the ${type} to open`);
+      const aud = (body.audience ?? {}) as Record<string, string>;
+      need(!aud.platform || ["ios", "android"].includes(aud.platform), 422, "validation_error", "platform must be ios or android");
+      let sendAt: string | null = null;
+      if (body.sendAt) {
+        const t = Date.parse(String(body.sendAt));
+        need(!Number.isNaN(t) && t >= Date.now() + 60_000, 422, "validation_error", "a scheduled time must be at least a minute from now; to send right away, leave the time out");
+        sendAt = new Date(t).toISOString();
+      }
+      const hit = pushDevices.filter((d) => (!aud.platform || d.platform === aud.platform) && (!aud.language || d.languages.includes(aud.language)) && (!aud.discoveryMode || d.mode === aud.discoveryMode));
+      const now = new Date().toISOString();
+      const n = {
+        id: `ntf_${++pushSeq}`, title, body: text, type, linkId: type ? String(body.id).trim() : "", audience: aud, status: sendAt ? "scheduled" : "sent", sendAt: sendAt ?? now, createdAt: now,
+        createdBy: actorOf(actor).email, queuedAt: sendAt ? null : now, cancelledAt: null as string | null, cancelledBy: "",
+        users: sendAt ? 0 : new Set(hit.map((d) => d.user)).size, devices: sendAt ? 0 : hit.length,
+        counts: { queued: 0, sent: sendAt ? 0 : hit.length, failed: 0, invalidToken: 0 },
+      };
+      pushCampaigns.push(n);
+      addAudit(actor, sendAt ? "notification.schedule" : "notification.send", "notification", n.id, n.title, "", { audience: aud });
+      return ok(n, 201);
+    }
+    if ((mt = p.match(/^\/notifications\/([^/]+)(\/cancel)?$/))) {
+      const n = pushCampaigns.find((x) => x.id === mt![1]);
+      need(n, 404, "not_found", "not found");
+      if (mt[2]) {
+        need(m === "POST", 405, "method_not_allowed", "method not allowed");
+        need(n!.status === "scheduled", 409, "not_scheduled", "this notification is no longer scheduled");
+        Object.assign(n!, { status: "cancelled", cancelledAt: new Date().toISOString(), cancelledBy: actorOf(actor).email });
+        addAudit(actor, "notification.cancel", "notification", n!.id, n!.title);
+      } else need(m === "GET", 405, "method_not_allowed", "method not allowed");
+      return ok(n);
+    }
+
     // --------------------------------------------------------- sweepers
     if (p === "/sweepers" || p.startsWith("/sweepers/")) {
       const view = () => ({
@@ -1129,7 +1217,7 @@ export function createMock(opts: MockOptions = {}): Mock {
     const guestView = (releaseId: string) => {
       const shape = (c: Guest) => {
         const a = state.artists.find((x) => x.id === c.artistId);
-        return { creditId: c.creditId, ...(c.artistId ? { artistId: c.artistId } : {}), name: c.addedByTeam && a ? a.name : c.name, verified: c.addedByTeam && a?.verification === "verified", addedByTeam: c.addedByTeam, artistBanned: !!a?.ban };
+        return { creditId: c.creditId, ...(c.artistId ? { artistId: c.artistId } : {}), name: c.addedByTeam && a ? a.name : c.name, verified: c.addedByTeam && a?.verification === "verified", addedByTeam: c.addedByTeam, artistBanned: !!a?.ban, linkStatus: c.link };
       };
       const rows = guests.filter((c) => c.releaseId === releaseId);
       return {
@@ -1149,10 +1237,13 @@ export function createMock(opts: MockOptions = {}): Mock {
         need(!a!.ban, 409, "artist_banned", "this artist is banned");
         const trackId = track?.id ?? "";
         const old = guests.find((c) => c.releaseId === rel!.id && c.trackId === trackId && c.artistId === a!.id);
-        if (!old?.addedByTeam) {
+        need(old?.link !== "declined", 409, "declined_by_artist", "this artist declined to be linked");
+        if (!old || (!old.addedByTeam && old.link !== "pending")) {
           need(guests.filter((c) => c.releaseId === rel!.id).length < 100, 409, "too_many_credits", "too many credits");
-          if (old) old.addedByTeam = true;
-          else guests.push({ creditId: "crd_" + randomBytes(6).toString("hex"), releaseId: rel!.id, trackId, artistId: a!.id, name: a!.name, addedByTeam: true });
+          // a profile somebody owns has to approve; one nobody owns is approved by the team
+          const link = a!.ownerUserId ? "pending" : "approved";
+          if (old) Object.assign(old, { link, addedByTeam: link === "approved" });
+          else guests.push({ creditId: "crd_" + randomBytes(6).toString("hex"), releaseId: rel!.id, trackId, artistId: a!.id, name: a!.name, addedByTeam: link === "approved", link, createdAt: new Date().toISOString(), ...(link === "approved" ? { decidedAt: new Date().toISOString(), decidedBy: "team" as const } : {}) });
           addAudit(actor, "release.feature_artist", "release", rel!.id, rel!.title, "", { artistId: a!.id, artistName: a!.name, trackId });
         }
       }
@@ -1165,6 +1256,48 @@ export function createMock(opts: MockOptions = {}): Mock {
       const rel = state.releases.find((x) => x.id === gone!.releaseId)!;
       addAudit(actor, "release.unfeature_artist", "release", rel.id, rel.title, "", { artistId: gone!.artistId ?? "", artistName: gone!.name, trackId: gone!.trackId });
       return ok(guestView(rel.id));
+    }
+
+    // ------------------------------------------------------ credit links
+    const linkView = (c: Guest) => {
+      const a = state.artists.find((x) => x.id === c.artistId);
+      const rel = state.releases.find((x) => x.id === c.releaseId);
+      const main = state.artists.find((x) => x.id === rel?.artistId);
+      const tr = c.trackId ? state.tracks.find((t) => t.id === c.trackId) : undefined;
+      return {
+        id: c.creditId,
+        status: c.link,
+        createdAt: c.createdAt,
+        decidedAt: c.decidedAt ?? null,
+        approver: a?.ownerUserId ? "artist" : "team",
+        artist: { id: a?.id ?? "", name: a?.name ?? c.name, verified: a?.verification === "verified" },
+        release: { id: rel?.id ?? "", title: rel?.title ?? "", type: rel?.type ?? "", artist: { id: main?.id ?? "", name: main?.name ?? "", verified: main?.verification === "verified" } },
+        track: tr ? { id: tr.id, title: tr.title } : null,
+      };
+    };
+    if (p === "/credit-links" && m === "GET") {
+      const status = q.get("status") ?? "";
+      need(status === "" || status === "pending" || status === "approved" || status === "declined", 400, "bad_request", "unknown status");
+      const text = (q.get("q") ?? "").toLowerCase();
+      const all = guests.filter((c) => c.artistId).map(linkView);
+      const hit = all.filter((l) => !text || [l.artist.name, l.release.title, l.release.artist.name, l.track?.title ?? ""].some((s) => s.toLowerCase().includes(text)));
+      const rows = hit.filter((l) => !status || l.status === status).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      const limit = Math.min(100, Math.max(1, Number(q.get("limit") ?? 25) || 25));
+      const offset = Math.max(0, Number(q.get("offset") ?? 0) || 0);
+      const n = (s: string) => hit.filter((l) => l.status === s).length;
+      return ok({ links: rows.slice(offset, offset + limit), total: rows.length, counts: { pending: n("pending"), approved: n("approved"), declined: n("declined") } });
+    }
+    if ((mt = p.match(/^\/credit-links\/([^/]+)\/(approve|decline)$/)) && m === "POST") {
+      const c = guests.find((x) => x.creditId === mt![1]);
+      need(c, 404, "not_found", "no such request");
+      const view = linkView(c!);
+      if (mt[2] === "approve") {
+        need(c!.link !== "declined", 409, "declined_by_artist", "the artist declined");
+        need(view.approver === "team", 409, "owner_must_approve", "the artist who owns this profile must approve");
+        if (c!.link !== "approved") Object.assign(c!, { link: "approved", addedByTeam: true, decidedAt: new Date().toISOString(), decidedBy: "team" });
+      } else Object.assign(c!, { link: "declined", addedByTeam: false, decidedAt: new Date().toISOString(), decidedBy: "team" });
+      addAudit(actor, `credit_link.${mt[2]}d`, "release", c!.releaseId, view.release.title, "", { artistId: c!.artistId ?? "", artistName: view.artist.name });
+      return none;
     }
 
     // --------------------------------------------------------- releases
@@ -1599,11 +1732,14 @@ export function createMock(opts: MockOptions = {}): Mock {
       need(name.length >= 1 && name.length <= 60, 422, "validation_error", "name must be 1-60 characters");
       const days = body.expiresInDays === undefined ? 30 : Number(body.expiresInDays);
       need(Number.isInteger(days) && days >= 1 && days <= 365, 422, "validation_error", "expiresInDays must be between 1 and 365");
-      const key = "blac_imp_" + randomBytes(32).toString("base64url");
-      const k: Key = { id: "key_" + randomBytes(8).toString("hex"), name, prefix: key.slice(0, 15), createdBy: actor.email, createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + days * DAY).toISOString(), revokedAt: null, lastUsedAt: null };
+      const scopes: string[] = body.scopes === undefined ? ["import"] : Array.isArray(body.scopes) ? body.scopes.map(String) : [];
+      need(scopes.length > 0 && scopes.every((s) => KEY_SCOPES.includes(s)), 422, "validation_error", "scopes must be from: " + KEY_SCOPES.join(", "));
+      need(!(scopes.length === 1 && scopes[0] === "destructive"), 422, "validation_error", "destructive needs another scope");
+      const key = "blac_key_" + randomBytes(32).toString("base64url");
+      const k: Key = { id: "key_" + randomBytes(8).toString("hex"), name, prefix: key.slice(0, 15), createdBy: actor.email, createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + days * DAY).toISOString(), revokedAt: null, lastUsedAt: null, scopes };
       keys.push(k);
-      addAudit(actor, "apikey.create", "apikey", k.id, k.name, "", { scope: "import", expiresAt: k.expiresAt });
-      return ok({ id: k.id, name: k.name, prefix: k.prefix, scope: "import", expiresAt: k.expiresAt, key }, 201);
+      addAudit(actor, "apikey.create", "apikey", k.id, k.name, "", { scopes, expiresAt: k.expiresAt });
+      return ok({ id: k.id, name: k.name, prefix: k.prefix, scopes, expiresAt: k.expiresAt, key }, 201);
     }
     if ((mt = p.match(/^\/api-keys\/([^/]+)$/)) && m === "DELETE") {
       const k = keys.find((x) => x.id === mt![1] && !x.revokedAt);
@@ -2070,6 +2206,21 @@ export function createMock(opts: MockOptions = {}): Mock {
               return { id: t.id, title: t.title, artistName: state.artists.find((a) => a.id === rel.artistId)?.name, albumTitle: rel.title, durationMs: t.durationMs };
             });
           return send(res, 200, { tracks: tracksOut });
+        }
+        if (method === "POST" && path === "/v1/mixes") {
+          const from = state.tracks.find((x) => x.id === body.trackId);
+          need(body.reason === "mix" || body.reason === "autoplay", 422, "validation_error", "reason must be mix or autoplay");
+          if (!from || !trackPublic(from)) throw new HttpErr(404, "not_found", "track not found");
+          const skip = new Set([from.id, ...(Array.isArray(body.excludeTrackIds) ? body.excludeTrackIds.map(String) : [])]);
+          const limit = Math.min(Number(body.limit) || 25, 50);
+          const songs = state.tracks
+            .filter((t) => trackPublic(t) && !skip.has(t.id))
+            .slice(0, limit)
+            .map((t) => {
+              const rel = state.releases.find((r) => r.id === t.releaseId)!;
+              return { id: t.id, title: t.title, artistName: state.artists.find((a) => a.id === rel.artistId)?.name, albumTitle: rel.title, durationMs: t.durationMs };
+            });
+          return send(res, 200, { tracks: songs });
         }
         if (!path.startsWith("/v1/admin/")) throw new HttpErr(404, "not_found", "not found");
         if (actor.role !== "admin") throw new HttpErr(403, "forbidden", "administrators only");

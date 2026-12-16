@@ -3,7 +3,7 @@
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createMock, MOCK_ADMIN_EMAIL, MOCK_ADMIN_PASSWORD, type Mock } from "../mock/mock";
-import { handleAdminProxy, handleImageUpload, handleLogin, handlePlayback, loginByEmail, loginByIp } from "@/server/handlers";
+import { handleAdminProxy, handleImageUpload, handleLogin, handleMix, handlePlayback, loginByEmail, loginByIp } from "@/server/handlers";
 
 const ORIGIN = "http://localhost:3100";
 let mock: Mock;
@@ -156,6 +156,31 @@ describe("playback", () => {
     const hidden = await call((r) => handlePlayback(r, draft.id), `/api/playback/${draft.id}`, { jar });
     expect(hidden.res.status).toBe(404);
     expect((await call((r) => handlePlayback(r, pub.id), "/api/playback/x")).res.status).toBe(401);
+  });
+});
+
+describe("mixes for the player", () => {
+  it("chooses songs like one, leaves out what is excluded, and refuses anything else", async () => {
+    const { jar, csrf } = await signIn();
+    const pub = mock.state.tracks.filter((t) => mock.state.releases.find((r) => r.id === t.releaseId)?.visibility === "public");
+    const [from, skip] = pub;
+    const ok = await call(handleMix, "/api/mixes", { method: "POST", body: { trackId: from!.id, reason: "autoplay", excludeTrackIds: [skip!.id], limit: 5 }, jar, csrf });
+    expect(ok.res.status).toBe(200);
+    const ids = ok.json.tracks.map((t: { id: string }) => t.id);
+    expect(ids.length).toBeGreaterThan(0);
+    expect(ids.length).toBeLessThanOrEqual(5);
+    expect(ids).not.toContain(from!.id);
+    expect(ids).not.toContain(skip!.id);
+
+    for (const body of [{ trackId: "../v1/me", reason: "mix" }, { trackId: from!.id, reason: "radio" }, { trackId: from!.id, reason: "mix", limit: 500 }, { reason: "mix" }]) {
+      const r = await call(handleMix, "/api/mixes", { method: "POST", body, jar, csrf });
+      expect(r.res.status, JSON.stringify(body)).toBe(422);
+    }
+    const draft = mock.state.tracks.find((t) => mock.state.releases.find((r) => r.id === t.releaseId)?.visibility !== "public")!;
+    expect((await call(handleMix, "/api/mixes", { method: "POST", body: { trackId: draft.id, reason: "mix" }, jar, csrf })).res.status).toBe(404);
+    expect((await call(handleMix, "/api/mixes", { method: "POST", body: { trackId: from!.id, reason: "mix" }, jar })).res.status).toBe(403);
+    expect((await call(handleMix, "/api/mixes", { method: "GET", jar })).res.status).toBe(405);
+    expect((await call(handleMix, "/api/mixes", { method: "POST", body: { trackId: from!.id, reason: "mix" }, csrf })).res.status).toBe(401);
   });
 });
 

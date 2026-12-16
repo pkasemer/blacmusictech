@@ -23,6 +23,8 @@ const LABELS: Record<string, string> = {
   reviews: "Reviews",
   sweepers: "Sweepers",
   enquiries: "Enquiries",
+  notifications: "Notifications",
+  "credit-links": "Credit links",
 };
 
 /** The breadcrumb trail for a path. `title` names the open item (an artist, a playlist...) once it has loaded. */
@@ -41,6 +43,7 @@ export const PAGES: { href: string; label: string; keywords: string }[] = [
   { href: "/", label: "Dashboard", keywords: "home overview stats" },
   { href: "/reviews", label: "Reviews", keywords: "release profile approve reject pending waiting artists new releases changes" },
   { href: "/enquiries", label: "Enquiries", keywords: "inquiries messages contact website job applications careers" },
+  { href: "/notifications", label: "Notifications", keywords: "push send message announce schedule phones app" },
   { href: "/verifications", label: "Verifications", keywords: "verify approve artists requests" },
   { href: "/playlists", label: "Playlists", keywords: "editorial cover tracks" },
   { href: "/sections", label: "Sections", keywords: "shelves home groups" },
@@ -50,6 +53,7 @@ export const PAGES: { href: string; label: string; keywords: string }[] = [
   { href: "/releases", label: "Releases", keywords: "albums singles tracks takedown" },
   { href: "/sweepers", label: "Sweepers", keywords: "jingle audio between songs ads station ident" },
   { href: "/artists", label: "Artists", keywords: "profiles verified" },
+  { href: "/credit-links", label: "Credit links", keywords: "featured artists approve decline guest credits profile link" },
   { href: "/users", label: "Users", keywords: "accounts ban" },
   { href: "/recommendations", label: "Recommendations", keywords: "engine suggestions mix autoplay your sound outcomes coverage readiness" },
   { href: "/search-insights", label: "Search insights", keywords: "searches queries gaps" },

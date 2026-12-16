@@ -8,8 +8,9 @@ import { VisibilityBadge } from "@/components/badges";
 import { BulkPublishDialog, SelectBox, SelectionBar, useSelection } from "@/components/BulkPublish";
 import { Badge, Button, Empty, ErrorBox, Input, Loading, PageHeader, Pagination, Select, Table, Td, Th } from "@/components/ui";
 import { qs } from "@/lib/api";
-import { whyNotSelectable } from "@/lib/bulk";
-import { fmtDate } from "@/lib/format";
+import { useToast } from "@/components/Shell";
+import { everyPublishable, MAX_PICK, whyNotSelectable } from "@/lib/bulk";
+import { fmtDate, fmtNum } from "@/lib/format";
 import type { ReleaseList } from "@/lib/types";
 import { useApi, useDebounced } from "@/lib/useApi";
 import { ReleaseArt } from "@/components/ReleaseArt";
@@ -40,6 +41,33 @@ export default function ReleasesPage() {
     set(v);
     setOffset(0);
   };
+  const toast = useToast();
+  const [gathering, setGathering] = useState(false);
+  const filtered = !!(q || visibility || type || takenDown || artist || metadata || pendingReview);
+  const clearFilters = () => {
+    setQ("");
+    setVisibility("");
+    setType("");
+    setTakenDown("");
+    setArtist(null);
+    setMetadata("");
+    setPendingReview("");
+    setOffset(0);
+  };
+
+  // every release that can be published and matches the filters, on every page, not only the rows shown
+  async function selectEvery() {
+    setGathering(true);
+    try {
+      const found = await everyPublishable({ q: term, visibility, type, takenDown, artistId: artist?.id ?? "", metadata, pendingReview });
+      selection.set(found, true);
+      toast(found.length === 0 ? "Nothing that matches can be published." : `Selected ${found.length} release${found.length === 1 ? "" : "s"} that can be published${found.length >= MAX_PICK ? ` (the most at once)` : ""}.`);
+    } catch {
+      toast("Could not read all the releases. Try again.", "error");
+    } finally {
+      setGathering(false);
+    }
+  }
 
   return (
     <>
@@ -52,10 +80,11 @@ export default function ReleasesPage() {
           </Link>
         }
       />
-      <div className="mb-4 flex flex-wrap gap-2">
-        <Input aria-label="Search releases" className="max-w-xs" placeholder="Search by title or artist" value={q} onChange={(e) => reset(setQ)(e.target.value)} />
-        <Select aria-label="Visibility" value={visibility} onChange={(e) => reset(setVisibility)(e.target.value)}>
-          <option value="">Any visibility (taken-down ones count as draft)</option>
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <Input aria-label="Search releases" className="w-64" placeholder="Search by title or artist" value={q} onChange={(e) => reset(setQ)(e.target.value)} />
+        <ArtistFilter value={artist} onChange={(a) => (setArtist(a), setOffset(0))} />
+        <Select aria-label="Visibility" title="Taken-down releases count as draft" value={visibility} onChange={(e) => reset(setVisibility)(e.target.value)}>
+          <option value="">Any visibility</option>
           <option value="public">Public</option>
           <option value="scheduled">Scheduled</option>
           <option value="draft">Draft</option>
@@ -66,11 +95,10 @@ export default function ReleasesPage() {
           <option value="album">Albums and EPs</option>
         </Select>
         <Select aria-label="Takedown" value={takenDown} onChange={(e) => reset(setTakenDown)(e.target.value)}>
-          <option value="">Taken down or not</option>
+          <option value="">Any takedown status</option>
           <option value="true">Taken down</option>
           <option value="false">Not taken down</option>
         </Select>
-        <ArtistFilter value={artist} onChange={(a) => (setArtist(a), setOffset(0))} />
         {withMetadata && (
           <>
             <Select aria-label="Metadata status" value={metadata} onChange={(e) => reset(setMetadata)(e.target.value)}>
@@ -92,6 +120,11 @@ export default function ReleasesPage() {
             </option>
           ))}
         </Select>
+        {filtered && (
+          <Button variant="ghost" onClick={clearFilters}>
+            Clear filters
+          </Button>
+        )}
       </div>
       <SelectionBar count={selection.items.length} hidden={selection.items.length - rows.filter((r) => selection.has(r.id)).length} onPublish={() => setPublishing(true)} onClear={selection.clear} />
       {list.error && <ErrorBox error={list.error} onRetry={list.reload} />}
@@ -99,6 +132,15 @@ export default function ReleasesPage() {
       {list.data && list.data.releases.length === 0 && <Empty>No releases match.</Empty>}
       {list.data && list.data.releases.length > 0 && (
         <>
+          <div className="mb-2 flex min-h-8 flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm text-muted">
+            <span aria-live="polite">
+              {fmtNum(list.data.total)} release{list.data.total === 1 ? "" : "s"}
+              {filtered ? " match" : ""}
+            </span>
+            <Button small disabled={gathering || list.data.total === 0} onClick={() => void selectEvery()}>
+              {gathering ? "Selecting…" : "Select every one that can be published"}
+            </Button>
+          </div>
           <Table>
             <thead>
               <tr>
@@ -133,7 +175,11 @@ export default function ReleasesPage() {
                         <Link href={`/releases/${r.id}`} className="font-medium hover:underline">
                           {r.title}
                         </Link>
-                        <div className="text-xs capitalize text-muted">{r.featured ? "★ Featured · " : ""}{r.kind ?? r.type}{r.takenDown && r.previousVisibility ? ` · was ${r.previousVisibility}` : ""}</div>
+                        <div className="text-xs text-muted">
+                          {r.featured ? "★ Featured · " : ""}
+                          <span className="capitalize">{r.kind ?? r.type}</span>
+                          {r.takenDown && r.previousVisibility ? ` · was ${r.previousVisibility}` : ""}
+                        </div>
                       </div>
                     </div>
                   </Td>

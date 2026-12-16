@@ -363,6 +363,31 @@ export async function handlePlayback(req: Request, trackId: string): Promise<Res
   return proxyToBackend(req, `/v1/playback/${trackId}`, `?quality=${quality}`);
 }
 
+const mixBody = z.object({
+  trackId: z.string().regex(TRACK_ID),
+  reason: z.enum(["mix", "autoplay"]),
+  excludeTrackIds: z.array(z.string().regex(TRACK_ID)).max(200).optional(),
+  limit: z.number().int().min(1).max(50).optional(),
+});
+
+/** POST /api/mixes : songs like one song, for the admin player's mix and autoplay. Only these fields are forwarded. */
+export async function handleMix(req: Request): Promise<Response> {
+  if (req.method !== "POST") return fail(405, "method_not_allowed", "Method not allowed");
+  const bs = await BackendSession.open(req);
+  if (bs instanceof Response) return bs;
+  let b: z.infer<typeof mixBody>;
+  try {
+    const r = mixBody.safeParse(JSON.parse(await req.text()));
+    if (!r.success) return fail(422, "validation_error", "Choose a song to start from.");
+    b = r.data;
+  } catch {
+    return fail(400, "bad_request", "Invalid request.");
+  }
+  const res = await bs.call("/v1/mixes", { method: "POST", body: JSON.stringify(b) });
+  if ("response" in res) return res.response;
+  return bs.reply(res);
+}
+
 /** /api/admin/[...path] */
 export async function handleAdminProxy(req: Request, segments: string[]): Promise<Response> {
   const path = adminBackendPath(segments);

@@ -264,7 +264,7 @@ export const Th = ({ children, className }: { children?: ReactNode; className?: 
   </th>
 );
 export const Td = ({ children, className }: { children?: ReactNode; className?: string }) => (
-  <td className={cx("border-b border-line px-4 py-2 align-middle last:border-b-0 [tr:last-child_&]:border-b-0", className)}>{children}</td>
+  <td className={cx("border-b border-line px-4 py-2 align-middle [tr:last-child_&]:border-b-0", className)}>{children}</td>
 );
 
 export function Pagination({ total, limit, offset, onChange }: { total: number; limit: number; offset: number; onChange: (offset: number) => void }) {
@@ -277,6 +277,11 @@ export function Pagination({ total, limit, offset, onChange }: { total: number; 
         {offset + 1}–{Math.min(offset + limit, total)} of {total}
       </span>
       <div className="flex items-center gap-2">
+        {pages > 2 && (
+          <Button small disabled={offset === 0} onClick={() => onChange(0)} aria-label="First page">
+            First
+          </Button>
+        )}
         <Button small disabled={offset === 0} onClick={() => onChange(Math.max(0, offset - limit))}>
           Previous
         </Button>
@@ -286,6 +291,11 @@ export function Pagination({ total, limit, offset, onChange }: { total: number; 
         <Button small disabled={offset + limit >= total} onClick={() => onChange(offset + limit)}>
           Next
         </Button>
+        {pages > 2 && (
+          <Button small disabled={offset + limit >= total} onClick={() => onChange((pages - 1) * limit)} aria-label="Last page">
+            Last
+          </Button>
+        )}
       </div>
     </div>
   );

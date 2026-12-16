@@ -77,8 +77,8 @@ describe("import keys through the site", () => {
     const s = await signIn();
     const made = await call(admin(["api-keys"]), "/api/admin/api-keys", { method: "POST", body: { name: "Loader", expiresInDays: 7 }, ...s });
     expect(made.res.status).toBe(201);
-    expect(made.json.key).toMatch(/^blac_imp_.{20,}/);
-    expect(made.json.scope).toBe("import");
+    expect(made.json.key).toMatch(/^blac_key_.{20,}/);
+    expect(made.json.scopes).toEqual(["import"]);
     expect(made.res.headers.get("cache-control")).toBe("no-store");
     const list = await call(admin(["api-keys"]), "/api/admin/api-keys", { jar: s.jar });
     expect(list.text).not.toContain(made.json.key);
