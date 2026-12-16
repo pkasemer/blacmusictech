@@ -24,6 +24,7 @@ import {
   notificationError,
   OPENS,
   opensLabel,
+  PICK_WORDS,
   PLATFORMS,
   STATUS_LABEL,
   STATUS_TONE,
@@ -186,6 +187,7 @@ function ComposeForm({ onClose, languages, onDone }: { onClose: () => void; lang
   const [opens, setOpens] = useState<Opens>("");
   const [target, setTarget] = useState<PickItem | null>(null);
   const linkId = target?.id ?? "";
+  const [skipArt, setSkipArt] = useState(false);
   const [platform, setPlatform] = useState("");
   const [language, setLanguage] = useState("");
   const [mode, setMode] = useState("");
@@ -206,6 +208,11 @@ function ComposeForm({ onClose, languages, onDone }: { onClose: () => void; lang
   const size = useApi<AudienceSize>(`/notifications/audience${qs({ platform, language, discoveryMode: mode })}`);
   const problem = formProblem({ title, body, opens, linkId }) || (later && !when ? "Choose a date and time." : "");
   const reach = size.data ? `${size.data.users} ${size.data.users === 1 ? "person" : "people"} on ${size.data.devices} ${size.data.devices === 1 ? "device" : "devices"}` : "…";
+  // what it opens has a picture of its own (a cover or a photo): that is the notification's picture unless one is added or this is switched off
+  const artwork = useApi<{ imageUrl: string }>(opens && target ? `/notifications/artwork${qs({ type: opens, id: target.id })}` : null);
+  const art = opens && target ? (artwork.data?.imageUrl ?? "") : "";
+  const useArt = !!art && !skipArt && !image;
+  const shownPicture = image?.preview ?? (useArt ? art : "");
   const idLabel = OPENS.find((o) => o.value === opens)?.idLabel ?? "";
 
   async function pick(file: File | undefined) {
@@ -233,7 +240,7 @@ function ComposeForm({ onClose, languages, onDone }: { onClose: () => void; lang
     try {
       await api("/notifications", {
         method: "POST",
-        body: { title: title.trim(), body: body.trim(), ...(opens ? { type: opens, id: linkId.trim() } : {}), ...(image ? { imageId: image.id } : {}), audience, ...(later ? { sendAt: toIso(when) } : {}) },
+        body: { title: title.trim(), body: body.trim(), ...(opens ? { type: opens, id: linkId.trim() } : {}), ...(image ? { imageId: image.id } : useArt ? { useArtwork: true } : {}), audience, ...(later ? { sendAt: toIso(when) } : {}) },
       });
       onDone(!later);
     } catch (e) {
@@ -249,9 +256,9 @@ function ComposeForm({ onClose, languages, onDone }: { onClose: () => void; lang
         <div className="rounded-control border border-line bg-sunken/50 p-3 text-sm">
           <p className="font-medium">{title.trim()}</p>
           <p className="mt-0.5 whitespace-pre-line break-words text-muted">{body.trim()}</p>
-          {image && (
-            // eslint-disable-next-line @next/next/no-img-element -- a local preview of the chosen file
-            <img src={image.preview} alt="Picture in the notification" className="mt-2 max-h-40 rounded-control border border-line" />
+          {shownPicture && (
+            // eslint-disable-next-line @next/next/no-img-element -- a local preview of the chosen file, or the API's own media host
+            <img src={shownPicture} alt="Picture in the notification" className="mt-2 max-h-40 rounded-control border border-line" />
           )}
         </div>
         <p className="text-sm">
@@ -291,7 +298,7 @@ function ComposeForm({ onClose, languages, onDone }: { onClose: () => void; lang
       </Field>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Field label="When it is tapped" htmlFor={ids[2]!}>
-          <Select id={ids[2]} className="w-full" value={opens} onChange={(e) => (setOpens(e.target.value as Opens), setTarget(null))}>
+          <Select id={ids[2]} className="w-full" value={opens} onChange={(e) => (setOpens(e.target.value as Opens), setTarget(null), setSkipArt(false))}>
             {OPENS.map((o) => (
               <option key={o.value} value={o.value}>
                 {o.label}
@@ -302,7 +309,7 @@ function ComposeForm({ onClose, languages, onDone }: { onClose: () => void; lang
         {opens && (
           <div className="space-y-1 sm:col-span-2">
             <span className="block text-xs font-medium">{idLabel}</span>
-            <NotificationTarget key={opens} type={opens} value={target} onChange={setTarget} />
+            <NotificationTarget key={opens} type={opens} value={target} onChange={(t) => (setTarget(t), setSkipArt(false))} />
           </div>
         )}
       </div>
@@ -313,16 +320,26 @@ function ComposeForm({ onClose, languages, onDone }: { onClose: () => void; lang
             // eslint-disable-next-line @next/next/no-img-element -- a local preview of the chosen file
             <img src={image.preview} alt="Chosen picture" className="size-16 rounded-control border border-line object-cover" />
           )}
+          {!image && art && (
+            // eslint-disable-next-line @next/next/no-img-element -- the picture comes from the API's own media host
+            <img src={art} alt={`Artwork of the ${PICK_WORDS[opens as Exclude<Opens, "">].one}`} className={`size-16 rounded-control border border-line object-cover ${skipArt ? "opacity-40" : ""}`} />
+          )}
           <input ref={picker} type="file" accept={IMAGE_TYPES.join(",")} className="sr-only" aria-label="Choose a picture" onChange={(e) => void pick(e.target.files?.[0])} />
           <Button disabled={uploading} onClick={() => picker.current?.click()}>
-            {uploading ? "Uploading…" : image ? "Replace picture" : "Add a picture"}
+            {uploading ? "Uploading…" : image ? "Replace picture" : art ? "Use a different picture" : "Add a picture"}
           </Button>
           {image && (
             <Button disabled={uploading} onClick={() => (URL.revokeObjectURL(image.preview), setImage(null))}>
               Remove
             </Button>
           )}
+          {!image && art && (
+            <Button onClick={() => setSkipArt(!skipArt)}>{skipArt ? "Use its artwork" : "No picture"}</Button>
+          )}
         </div>
+        {!image && art && (
+          <p className="text-[11px] text-muted">{skipArt ? "No picture will be sent." : `The ${PICK_WORDS[opens as Exclude<Opens, "">].one}'s own artwork is used unless you change it.`}</p>
+        )}
         <p className="text-[11px] text-muted">A wide picture works best (JPEG, PNG or WebP). Android shows it big in the notification. iPhones show it once they have the app version that supports pictures; older ones show only the text.</p>
       </div>
       <fieldset className="space-y-2 rounded-control border border-line p-3">

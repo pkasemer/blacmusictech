@@ -1097,6 +1097,17 @@ export function createMock(opts: MockOptions = {}): Mock {
       const hit = pushDevices.filter((d) => (!a.platform || d.platform === a.platform) && (!a.language || d.languages.includes(a.language)) && (!a.mode || d.mode === a.mode));
       return ok({ users: new Set(hit.map((d) => d.user)).size, devices: hit.length });
     }
+    // the picture a notification about this release, artist, playlist or song carries by default
+    const artworkOf = (type: string, id: string): string => {
+      const cover =
+        type === "album" ? state.releases.find((x) => x.id === id)?.coverImageId
+        : type === "artist" ? state.artists.find((x) => x.id === id)?.avatarImageId
+        : type === "playlist" ? state.playlists.find((x) => x.id === id)?.coverImageId
+        : type === "track" ? state.releases.find((x) => x.id === state.tracks.find((t) => t.id === id)?.releaseId)?.coverImageId
+        : undefined;
+      return cover ? mediaUrl(cover, "large") : "";
+    };
+    if (p === "/notifications/artwork" && m === "GET") return ok({ imageUrl: artworkOf(q.get("type") || "", q.get("id") || "") });
     if (p === "/notifications" && m === "GET") {
       const status = q.get("status") || "";
       need(!status || ["scheduled", "sent", "cancelled"].includes(status), 422, "validation_error", "status must be scheduled, sent or cancelled");
@@ -1133,7 +1144,7 @@ export function createMock(opts: MockOptions = {}): Mock {
       const hit = pushDevices.filter((d) => (!aud.platform || d.platform === aud.platform) && (!aud.language || d.languages.includes(aud.language)) && (!aud.discoveryMode || d.mode === aud.discoveryMode));
       const now = new Date().toISOString();
       const n = {
-        id: `ntf_${++pushSeq}`, title, body: text, type, linkId: type ? String(body.id).trim() : "", imageId, imageUrl: imageId ? `http://127.0.0.1:8090/v1/media/${imageId}/large.jpg` : "", audience: aud, status: sendAt ? "scheduled" : "sent", sendAt: sendAt ?? now, createdAt: now,
+        id: `ntf_${++pushSeq}`, title, body: text, type, linkId: type ? String(body.id).trim() : "", imageId, imageUrl: imageId ? `http://127.0.0.1:8090/v1/media/${imageId}/large.jpg` : body.useArtwork === true && type ? artworkOf(type, String(body.id).trim()) : "", audience: aud, status: sendAt ? "scheduled" : "sent", sendAt: sendAt ?? now, createdAt: now,
         createdBy: actorOf(actor).email, queuedAt: sendAt ? null : now, cancelledAt: null as string | null, cancelledBy: "",
         users: sendAt ? 0 : new Set(hit.map((d) => d.user)).size, devices: sendAt ? 0 : hit.length,
         counts: { queued: 0, sent: sendAt ? 0 : hit.length, failed: 0, invalidToken: 0 },

@@ -66,6 +66,12 @@ describe("notifications", () => {
     expect((await call("notifications?status=draft")).status).toBe(422);
   });
 
+  it("offers the artwork of what a tap opens, and sends without it when there is none", async () => {
+    expect(await (await call("notifications/artwork?type=album&id=nope")).json()).toEqual({ imageUrl: "" });
+    const made = (await (await call("notifications", "POST", { title: "Art", body: "Work", type: "artist", id: "art_1", useArtwork: true })).json()) as any;
+    expect(typeof made.imageUrl).toBe("string");
+  });
+
   it("checks the form before it is sent", () => {
     const ok = { title: "Hi", body: "There", opens: "" as const, linkId: "" };
     expect(formProblem(ok)).toBe("");
