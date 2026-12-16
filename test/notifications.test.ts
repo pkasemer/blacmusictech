@@ -4,7 +4,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createMock, MOCK_ADMIN_EMAIL, MOCK_ADMIN_PASSWORD, type Mock } from "../mock/mock";
 import { handleAdminProxy, handleLogin } from "@/server/handlers";
-import { audienceLabel, countsText, formProblem, idFromPaste, imageProblem, opensLabel, whenProblem } from "@/lib/notifications";
+import { audienceLabel, countsText, formProblem, idFromPaste, imageProblem, opensLabel, pickItems, pickPath, whenProblem } from "@/lib/notifications";
 
 const ORIGIN = "http://localhost:3100";
 let mock: Mock;
@@ -73,13 +73,25 @@ describe("notifications", () => {
     expect(formProblem({ ...ok, title: "x".repeat(81) })).toMatch(/at most 80/);
     expect(formProblem({ ...ok, body: "" })).toMatch(/message/);
     expect(formProblem({ ...ok, body: "x".repeat(301) })).toMatch(/at most 300/);
-    expect(formProblem({ ...ok, opens: "artist" })).toMatch(/id/);
+    expect(formProblem({ ...ok, opens: "artist" })).toMatch(/Choose what/);
     expect(formProblem({ ...ok, opens: "artist", linkId: "art_1" })).toBe("");
   });
 
   it("accepts only ordinary pictures up to 10 MB", () => {
     expect(imageProblem({ type: "image/png", size: 5000 })).toBe("");
     expect([imageProblem({ type: "image/gif", size: 5 }), imageProblem({ type: "image/jpeg", size: 0 }), imageProblem({ type: "image/jpeg", size: 11 * 1024 * 1024 })].map((p) => p !== "")).toEqual([true, true, true]);
+  });
+
+  it("asks only for what the app can open, and lists only that", () => {
+    expect(pickPath("album", "ab c")).toBe("/releases?q=ab%20c&visibility=public&takenDown=false&limit=10");
+    expect(pickPath("artist", "")).toBe("/artists?q=&status=active&limit=10");
+    expect([pickPath("track", ""), pickPath("track", "a"), pickPath("track", "ab")]).toEqual([null, null, "/api/search?q=ab&limit=10"]);
+    const release = (id: string, visibility: string, takenDown = false) => ({ id, title: `T ${id}`, artistName: "A", visibility, takenDown, kind: "ep" });
+    expect(pickItems("album", { releases: [release("r1", "public"), release("r2", "draft"), release("r3", "public", true)] })).toEqual([{ id: "r1", label: "T r1", sub: "A · ep" }]);
+    expect(pickItems("artist", { artists: [{ id: "a1", name: "One", banned: false, releaseCount: 1 }, { id: "a2", name: "Two", banned: true, releaseCount: 3 }] })).toEqual([{ id: "a1", label: "One", sub: "1 release" }]);
+    expect(pickItems("playlist", { playlists: [{ id: "p1", name: "Pub", isPublic: true, trackCount: 2 }, { id: "p2", name: "Priv", isPublic: false, trackCount: 9 }] }).map((i) => i.id)).toEqual(["p1"]);
+    expect(pickItems("track", { tracks: [{ id: "t1", title: "Song", artistName: "Artist", albumTitle: "Album" }, { title: "No id" }] })).toEqual([{ id: "t1", label: "Song", sub: "Artist · Album" }]);
+    expect(pickItems("track", undefined)).toEqual([]);
   });
 
   it("checks the time against the clock it is given", () => {

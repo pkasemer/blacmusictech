@@ -3,6 +3,7 @@
 import { useId, useRef, useState } from "react";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Modal } from "@/components/Dialogs";
+import { NotificationTarget } from "@/components/NotificationTarget";
 import { Chips } from "@/components/import-parts";
 import { IPlus } from "@/components/icons";
 import { useToast } from "@/components/Shell";
@@ -16,7 +17,6 @@ import {
   countsText,
   DISCOVERY_MODES,
   formProblem,
-  idFromPaste,
   IMAGE_TYPES,
   imageProblem,
   MAX_BODY,
@@ -35,6 +35,7 @@ import {
   type NotificationRow,
   type NotificationStatus,
   type Opens,
+  type PickItem,
 } from "@/lib/notifications";
 import { useApi, usePoll } from "@/lib/useApi";
 
@@ -183,7 +184,8 @@ function ComposeForm({ onClose, languages, onDone }: { onClose: () => void; lang
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [opens, setOpens] = useState<Opens>("");
-  const [linkId, setLinkId] = useState("");
+  const [target, setTarget] = useState<PickItem | null>(null);
+  const linkId = target?.id ?? "";
   const [platform, setPlatform] = useState("");
   const [language, setLanguage] = useState("");
   const [mode, setMode] = useState("");
@@ -289,7 +291,7 @@ function ComposeForm({ onClose, languages, onDone }: { onClose: () => void; lang
       </Field>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Field label="When it is tapped" htmlFor={ids[2]!}>
-          <Select id={ids[2]} className="w-full" value={opens} onChange={(e) => (setOpens(e.target.value as Opens), setLinkId(""))}>
+          <Select id={ids[2]} className="w-full" value={opens} onChange={(e) => (setOpens(e.target.value as Opens), setTarget(null))}>
             {OPENS.map((o) => (
               <option key={o.value} value={o.value}>
                 {o.label}
@@ -298,9 +300,10 @@ function ComposeForm({ onClose, languages, onDone }: { onClose: () => void; lang
           </Select>
         </Field>
         {opens && (
-          <Field label={idLabel} htmlFor={ids[3]!} hint="Paste the id, or the address of its page on this site.">
-            <Input id={ids[3]} value={linkId} autoComplete="off" spellCheck={false} onChange={(e) => setLinkId(e.target.value)} onBlur={() => setLinkId(idFromPaste(linkId))} />
-          </Field>
+          <div className="space-y-1 sm:col-span-2">
+            <span className="block text-xs font-medium">{idLabel}</span>
+            <NotificationTarget key={opens} type={opens} value={target} onChange={setTarget} />
+          </div>
         )}
       </div>
       <div className="space-y-1">
