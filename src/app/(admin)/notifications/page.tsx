@@ -1,21 +1,24 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Modal } from "@/components/Dialogs";
 import { Chips } from "@/components/import-parts";
 import { IPlus } from "@/components/icons";
 import { useToast } from "@/components/Shell";
 import { Badge, Button, Empty, ErrorBox, Field, Input, Loading, PageHeader, Pagination, Select, Textarea } from "@/components/ui";
-import { api, ApiError, qs } from "@/lib/api";
+import { api, ApiError, apiUpload, qs } from "@/lib/api";
 import { fmtDateTime } from "@/lib/format";
 import type { Taxonomy } from "@/lib/metadata";
+import type { UploadedImage } from "@/lib/types";
 import {
   audienceLabel,
   countsText,
   DISCOVERY_MODES,
   formProblem,
   idFromPaste,
+  IMAGE_TYPES,
+  imageProblem,
   MAX_BODY,
   MAX_TITLE,
   notificationError,
@@ -130,6 +133,10 @@ export default function NotificationsPage() {
 function Row({ n, language, onCancel }: { n: NotificationRow; language?: string; onCancel: () => void }) {
   return (
     <li className="flex flex-wrap items-start gap-x-4 gap-y-2 px-4 py-3">
+      {n.imageUrl && (
+        // eslint-disable-next-line @next/next/no-img-element -- the picture comes from the API's own media host
+        <img src={n.imageUrl} alt="" className="size-14 shrink-0 rounded-control border border-line object-cover" loading="lazy" />
+      )}
       <div className="min-w-0 flex-1 basis-72">
         <div className="flex flex-wrap items-center gap-2">
           <span className="truncate text-sm font-medium">{n.title}</span>
@@ -182,6 +189,9 @@ function ComposeForm({ onClose, languages, onDone }: { onClose: () => void; lang
   const [mode, setMode] = useState("");
   const [later, setLater] = useState(false);
   const [when, setWhen] = useState("");
+  const [image, setImage] = useState<{ id: string; preview: string } | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const picker = useRef<HTMLInputElement>(null);
   const [review, setReview] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -196,13 +206,32 @@ function ComposeForm({ onClose, languages, onDone }: { onClose: () => void; lang
   const reach = size.data ? `${size.data.users} ${size.data.users === 1 ? "person" : "people"} on ${size.data.devices} ${size.data.devices === 1 ? "device" : "devices"}` : "…";
   const idLabel = OPENS.find((o) => o.value === opens)?.idLabel ?? "";
 
+  async function pick(file: File | undefined) {
+    if (!file) return;
+    const bad = imageProblem(file);
+    if (bad) return setError(bad);
+    setError("");
+    setUploading(true);
+    try {
+      const img = await apiUpload<UploadedImage>("/api/images?purpose=cover", file);
+      if (img.status !== "ready") throw new ApiError(0, "not_ready", "The picture was not accepted.");
+      if (image) URL.revokeObjectURL(image.preview);
+      setImage({ id: img.id, preview: URL.createObjectURL(file) });
+    } catch (e) {
+      setError(explain(e));
+    } finally {
+      setUploading(false);
+      if (picker.current) picker.current.value = "";
+    }
+  }
+
   async function submit() {
     setBusy(true);
     setError("");
     try {
       await api("/notifications", {
         method: "POST",
-        body: { title: title.trim(), body: body.trim(), ...(opens ? { type: opens, id: linkId.trim() } : {}), audience, ...(later ? { sendAt: toIso(when) } : {}) },
+        body: { title: title.trim(), body: body.trim(), ...(opens ? { type: opens, id: linkId.trim() } : {}), ...(image ? { imageId: image.id } : {}), audience, ...(later ? { sendAt: toIso(when) } : {}) },
       });
       onDone(!later);
     } catch (e) {
@@ -218,6 +247,10 @@ function ComposeForm({ onClose, languages, onDone }: { onClose: () => void; lang
         <div className="rounded-control border border-line bg-sunken/50 p-3 text-sm">
           <p className="font-medium">{title.trim()}</p>
           <p className="mt-0.5 whitespace-pre-line break-words text-muted">{body.trim()}</p>
+          {image && (
+            // eslint-disable-next-line @next/next/no-img-element -- a local preview of the chosen file
+            <img src={image.preview} alt="Picture in the notification" className="mt-2 max-h-40 rounded-control border border-line" />
+          )}
         </div>
         <p className="text-sm">
           {later ? `It will be sent on ${fmtDateTime(toIso(when))} to` : "It will be sent now to"} <strong>{reach}</strong> ({audienceLabel(audience, languages.find((l) => l.id === language)?.label).toLowerCase()}).
@@ -269,6 +302,25 @@ function ComposeForm({ onClose, languages, onDone }: { onClose: () => void; lang
             <Input id={ids[3]} value={linkId} autoComplete="off" spellCheck={false} onChange={(e) => setLinkId(e.target.value)} onBlur={() => setLinkId(idFromPaste(linkId))} />
           </Field>
         )}
+      </div>
+      <div className="space-y-1">
+        <span className="block text-xs font-medium">Picture (optional)</span>
+        <div className="flex flex-wrap items-center gap-3">
+          {image && (
+            // eslint-disable-next-line @next/next/no-img-element -- a local preview of the chosen file
+            <img src={image.preview} alt="Chosen picture" className="size-16 rounded-control border border-line object-cover" />
+          )}
+          <input ref={picker} type="file" accept={IMAGE_TYPES.join(",")} className="sr-only" aria-label="Choose a picture" onChange={(e) => void pick(e.target.files?.[0])} />
+          <Button disabled={uploading} onClick={() => picker.current?.click()}>
+            {uploading ? "Uploading…" : image ? "Replace picture" : "Add a picture"}
+          </Button>
+          {image && (
+            <Button disabled={uploading} onClick={() => (URL.revokeObjectURL(image.preview), setImage(null))}>
+              Remove
+            </Button>
+          )}
+        </div>
+        <p className="text-[11px] text-muted">A wide picture works best (JPEG, PNG or WebP). Android shows it big in the notification. iPhones show it once they have the app version that supports pictures; older ones show only the text.</p>
       </div>
       <fieldset className="space-y-2 rounded-control border border-line p-3">
         <legend className="px-1 text-xs font-medium">Who gets it</legend>

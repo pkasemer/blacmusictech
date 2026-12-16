@@ -4,7 +4,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createMock, MOCK_ADMIN_EMAIL, MOCK_ADMIN_PASSWORD, type Mock } from "../mock/mock";
 import { handleAdminProxy, handleLogin } from "@/server/handlers";
-import { audienceLabel, countsText, formProblem, idFromPaste, opensLabel, whenProblem } from "@/lib/notifications";
+import { audienceLabel, countsText, formProblem, idFromPaste, imageProblem, opensLabel, whenProblem } from "@/lib/notifications";
 
 const ORIGIN = "http://localhost:3100";
 let mock: Mock;
@@ -60,7 +60,7 @@ describe("notifications", () => {
   });
 
   it("refuses what the server would refuse", async () => {
-    for (const bad of [{ title: "", body: "x" }, { title: "x", body: "" }, { title: "x", body: "y", type: "track" }, { title: "x", body: "y", sendAt: minutes(0) }, { title: "x", body: "y", audience: { platform: "nokia" } }]) {
+    for (const bad of [{ title: "", body: "x" }, { title: "x", body: "" }, { title: "x", body: "y", type: "track" }, { title: "x", body: "y", sendAt: minutes(0) }, { title: "x", body: "y", audience: { platform: "nokia" } }, { title: "x", body: "y", imageId: "img_0123456789abcdef0123456789abcdef" }]) {
       expect((await call("notifications", "POST", bad)).status).toBe(422);
     }
     expect((await call("notifications?status=draft")).status).toBe(422);
@@ -75,6 +75,11 @@ describe("notifications", () => {
     expect(formProblem({ ...ok, body: "x".repeat(301) })).toMatch(/at most 300/);
     expect(formProblem({ ...ok, opens: "artist" })).toMatch(/id/);
     expect(formProblem({ ...ok, opens: "artist", linkId: "art_1" })).toBe("");
+  });
+
+  it("accepts only ordinary pictures up to 10 MB", () => {
+    expect(imageProblem({ type: "image/png", size: 5000 })).toBe("");
+    expect([imageProblem({ type: "image/gif", size: 5 }), imageProblem({ type: "image/jpeg", size: 0 }), imageProblem({ type: "image/jpeg", size: 11 * 1024 * 1024 })].map((p) => p !== "")).toEqual([true, true, true]);
   });
 
   it("checks the time against the clock it is given", () => {

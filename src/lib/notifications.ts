@@ -27,6 +27,10 @@ export interface NotificationRow {
   body: string;
   type: Opens;
   linkId: string;
+  /** the picture, "" for none */
+  imageId: string;
+  /** where phones fetch it from; "" for none */
+  imageUrl: string;
   audience: NotificationAudience;
   status: NotificationStatus;
   sendAt: string;
@@ -50,6 +54,17 @@ export interface NotificationList {
 export interface AudienceSize {
   users: number;
   devices: number;
+}
+
+export const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
+export const IMAGE_MAX_BYTES = 10 * 1024 * 1024;
+
+/** Why a chosen picture cannot be used, or "". */
+export function imageProblem(file: { type: string; size: number }): string {
+  if (!IMAGE_TYPES.includes(file.type)) return "Use a JPEG, PNG or WebP picture.";
+  if (file.size === 0) return "That picture is empty.";
+  if (file.size > IMAGE_MAX_BYTES) return "The picture must be 10 MB or smaller.";
+  return "";
 }
 
 export const MAX_TITLE = 80;

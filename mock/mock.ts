@@ -286,7 +286,7 @@ export function createMock(opts: MockOptions = {}): Mock {
     { user: "u4", platform: "ios", languages: ["eng"], mode: "everything_uganda" },
   ];
   let pushSeq = 0;
-  const pushCampaigns: { id: string; title: string; body: string; type: string; linkId: string; audience: Record<string, string>; status: string; sendAt: string; createdAt: string; createdBy: string; queuedAt: string | null; cancelledAt: string | null; cancelledBy: string; users: number; devices: number; counts: { queued: number; sent: number; failed: number; invalidToken: number } }[] = [];
+  const pushCampaigns: { id: string; title: string; body: string; type: string; linkId: string; imageId: string; imageUrl: string; audience: Record<string, string>; status: string; sendAt: string; createdAt: string; createdBy: string; queuedAt: string | null; cancelledAt: string | null; cancelledBy: string; users: number; devices: number; counts: { queued: number; sent: number; failed: number; invalidToken: number } }[] = [];
   const addAudit = (actor: User, action: string, targetType: string, targetId: string, targetLabel: string, reason = "", details?: Record<string, unknown>) => {
     state.audit.push({ id: ++auditSeq, at: new Date().toISOString(), actor: actorOf(actor), action, targetType, targetId, targetLabel, reason, details });
   };
@@ -1117,6 +1117,11 @@ export function createMock(opts: MockOptions = {}): Mock {
       const type = String(body.type ?? "");
       need(["", "album", "artist", "playlist", "track"].includes(type), 422, "validation_error", "it can open an album, artist, playlist or track");
       need(!type || !!String(body.id ?? "").trim(), 422, "validation_error", `give the id of the ${type} to open`);
+      const imageId = String(body.imageId ?? "");
+      if (imageId) {
+        const im = images.get(imageId);
+        need(im && im.ready && im.owner === actor.id, 422, "validation_error", "that picture was not found: upload it again");
+      }
       const aud = (body.audience ?? {}) as Record<string, string>;
       need(!aud.platform || ["ios", "android"].includes(aud.platform), 422, "validation_error", "platform must be ios or android");
       let sendAt: string | null = null;
@@ -1128,7 +1133,7 @@ export function createMock(opts: MockOptions = {}): Mock {
       const hit = pushDevices.filter((d) => (!aud.platform || d.platform === aud.platform) && (!aud.language || d.languages.includes(aud.language)) && (!aud.discoveryMode || d.mode === aud.discoveryMode));
       const now = new Date().toISOString();
       const n = {
-        id: `ntf_${++pushSeq}`, title, body: text, type, linkId: type ? String(body.id).trim() : "", audience: aud, status: sendAt ? "scheduled" : "sent", sendAt: sendAt ?? now, createdAt: now,
+        id: `ntf_${++pushSeq}`, title, body: text, type, linkId: type ? String(body.id).trim() : "", imageId, imageUrl: imageId ? `http://127.0.0.1:8090/v1/media/${imageId}/large.jpg` : "", audience: aud, status: sendAt ? "scheduled" : "sent", sendAt: sendAt ?? now, createdAt: now,
         createdBy: actorOf(actor).email, queuedAt: sendAt ? null : now, cancelledAt: null as string | null, cancelledBy: "",
         users: sendAt ? 0 : new Set(hit.map((d) => d.user)).size, devices: sendAt ? 0 : hit.length,
         counts: { queued: 0, sent: sendAt ? 0 : hit.length, failed: 0, invalidToken: 0 },
