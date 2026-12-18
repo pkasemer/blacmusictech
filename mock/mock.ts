@@ -390,6 +390,15 @@ export function createMock(opts: MockOptions = {}): Mock {
   // link: whether the name opens the artist's profile; only the owner of a profile approves it (the team, for a profile nobody owns)
   type Guest = { creditId: string; releaseId: string; trackId: string; artistId?: string; name: string; addedByTeam: boolean; link: "pending" | "approved" | "declined"; createdAt: string; decidedAt?: string; decidedBy?: "artist" | "team" };
   const guests: Guest[] = [];
+  const reports: { id: number; targetType: string; targetId: string; targetLabel: string; reason: string; details: string; reporters: number; status: "open" | "resolved"; action: string; note: string; createdAt: string; resolvedAt: string | null }[] = [
+    { id: 1, targetType: "release", targetId: state.releases[0]?.id ?? "rel_x", targetLabel: state.releases[0]?.title ?? "A release", reason: "copyright", details: "This is my song and I did not give permission.", reporters: 2, status: "open", action: "", note: "", createdAt: new Date(Date.now() - 7_200_000).toISOString(), resolvedAt: null },
+    { id: 2, targetType: "user", targetId: state.users[0]?.id ?? "usr_x", targetLabel: "A listener", reason: "spam", details: "", reporters: 1, status: "open", action: "", note: "", createdAt: new Date(Date.now() - 86_400_000).toISOString(), resolvedAt: null },
+  ];
+  type MockHero = { id: number; target: { targetType: string; targetId: string; title: string }; title: string; subtitle: string; startsAt: string | null; endsAt: string | null };
+  let homeHero: MockHero | null = null;
+  const stamp2 = (h: MockHero | null) => (h ? { ...h, active: true } : null);
+  const homePins: { id: string; slot: string; target: { targetType: string; targetId: string; title: string }; position: number; expiresAt: string | null }[] = [];
+  const banners: { id: string; slot: string; title: string; body: string; type: string; linkId: string; imageId: string; imageUrl: string; audience: object; startsAt: string | null; endsAt: string | null; active: boolean; createdAt: string }[] = [];
   {
     // a few requests so the credit links page has something to show: owned and unowned profiles, waiting and declined
     const owned = state.artists.filter((a) => a.ownerUserId);
@@ -536,7 +545,7 @@ export function createMock(opts: MockOptions = {}): Mock {
   // ---- import keys and bulk import runs
   interface Key { id: string; name: string; prefix: string; createdBy: string; createdAt: string; expiresAt: string; revokedAt: string | null; lastUsedAt: string | null; scopes?: string[] }
   const day = (d: number) => new Date(now + d * DAY).toISOString();
-  const KEY_SCOPES = ["catalogue:read", "editorial:write", "publish", "metadata:write", "import", "destructive"];
+  const KEY_SCOPES = ["catalogue:read", "editorial:write", "publish", "metadata:write", "import", "destructive", "notify:send", "discovery:write", "users:moderate"];
   const keys: Key[] = [
     { id: "key_active", name: "Catalogue loader", prefix: "blac_imp_Qx7pLm", createdBy: MOCK_ADMIN_EMAIL, createdAt: day(-3), expiresAt: day(27), revokedAt: null, lastUsedAt: day(-0.05), scopes: ["import"] },
     { id: "key_manager", name: "Blac manager", prefix: "blac_key_Rt4nWe", createdBy: MOCK_ADMIN_EMAIL, createdAt: day(-1), expiresAt: day(60), revokedAt: null, lastUsedAt: null, scopes: ["catalogue:read", "editorial:write", "publish"] },
@@ -1316,6 +1325,107 @@ export function createMock(opts: MockOptions = {}): Mock {
       return none;
     }
 
+    // ------------------------------------- reports, home control, banners
+    if (p === "/reports" && m === "GET") {
+      const st = q.get("status") ?? "open";
+      const tt = q.get("targetType") ?? "";
+      const rows = reports.filter((r) => r.status === st && (!tt || r.targetType === tt));
+      return ok({ nextCursor: null, open: reports.filter((r) => r.status === "open").length, reports: rows });
+    }
+    if ((mt = p.match(/^\/reports\/(\d+)\/resolve$/)) && m === "POST") {
+      const r = reports.find((x) => x.id === Number(mt![1]));
+      need(r, 404, "not_found", "report not found");
+      need(r!.status === "open", 409, "not_open", "this report is already resolved");
+      const action = String(body.action);
+      need(["dismiss", "takedown", "warn_user", "suspend_user"].includes(action), 422, "validation_error", "unknown action");
+      const note = typeof body.note === "string" ? body.note.trim() : "";
+      need(note.length >= 3 && note.length <= 500, 422, "validation_error", "note must be 3-500 characters");
+      need(!(["warn_user", "suspend_user"].includes(action) && r!.targetType === "release"), 422, "no_owner", "no owner to act on");
+      const effects = action === "takedown" ? { action, releases: [r!.targetId] } : action === "dismiss" ? { action } : { action, userId: r!.targetId };
+      if (body.dryRun) return ok({ dryRun: true, effects });
+      Object.assign(r!, { status: "resolved", action, note, resolvedAt: new Date().toISOString() });
+      addAudit(actor, "report.resolve", r!.targetType, r!.targetId, r!.targetLabel, note);
+      return ok({ effects, report: r });
+    }
+    if (p === "/home" && m === "GET") {
+      const sections = state.groups.map((g) => ({ id: g.id, title: g.title, description: g.description ?? "", position: g.position, isActive: g.isActive, playlistCount: 0, liveFrom: null, liveUntil: null, editorialNote: "", live: g.isActive }));
+      const stamp = (h: typeof homeHero) => (h ? { ...h, active: true } : null);
+      return ok({ hero: stamp(homeHero), upcomingHero: [], sections, pins: homePins, banner: banners.find((b) => b.active && b.slot === "home") ?? null });
+    }
+    if (p === "/home/hero" && m === "PUT") {
+      const rel = state.releases.find((x) => x.id === body.targetId);
+      need(body.targetType !== "release" || rel, 422, "validation_error", "unknown target");
+      need(body.targetType !== "release" || rel!.visibility === "public", 422, "not_public", "this release is not visible to listeners: publish it first");
+      const heroImg = String(body.imageId ?? "");
+      if (heroImg) {
+        const im = images.get(heroImg);
+        need(im && im.ready && im.owner === actor.id, 422, "validation_error", "that picture was not found: upload it again");
+      }
+      homeHero = { id: Date.now() % 100000, ...(heroImg ? { imageId: heroImg, imageUrl: `http://127.0.0.1:8090/v1/media/${heroImg}/large.jpg` } : {}), target: { targetType: String(body.targetType), targetId: String(body.targetId), title: rel?.title ?? String(body.targetId) }, title: String(body.title ?? rel?.title ?? ""), subtitle: String(body.subtitle ?? ""), startsAt: null, endsAt: null };
+      addAudit(actor, "home.hero_set", "release", String(body.targetId), rel?.title ?? "");
+      return ok({ hero: stamp2(homeHero) });
+    }
+    if (p === "/home/hero" && m === "DELETE") {
+      homeHero = null;
+      addAudit(actor, "home.hero_clear", "home", "hero", "Hero");
+      return none;
+    }
+    if (p === "/home/pins" && m === "POST") {
+      const slot = String(body.slot ?? "");
+      need(/^[a-z][a-z0-9_]{1,39}$/.test(slot), 422, "validation_error", "bad slot");
+      const rel = state.releases.find((x) => x.id === body.targetId);
+      need(body.targetType !== "release" || rel, 422, "validation_error", "unknown target");
+      need(body.targetType !== "release" || rel!.visibility === "public", 422, "not_public", "not visible to listeners");
+      const pin = { id: "pin_" + randomBytes(5).toString("hex"), slot, target: { targetType: String(body.targetType), targetId: String(body.targetId), title: rel?.title ?? String(body.targetId) }, position: Number(body.position ?? homePins.length + 1), expiresAt: null };
+      homePins.push(pin);
+      addAudit(actor, "home.pin", "release", String(body.targetId), pin.target.title);
+      return ok({ pin }, 201);
+    }
+    if ((mt = p.match(/^\/home\/pins\/([^/]+)$/)) && m === "DELETE") {
+      const i = homePins.findIndex((x) => x.id === mt![1]);
+      need(i >= 0, 404, "not_found", "no such pin");
+      homePins.splice(i, 1);
+      return none;
+    }
+    if (p === "/banners" && m === "GET") return ok({ banners });
+    if (p === "/banners" && m === "POST") {
+      const title = typeof body.title === "string" ? body.title.trim() : "";
+      need(title, 422, "validation_error", "title is required");
+      const slot = body.slot === undefined ? "home" : String(body.slot);
+      need(slot === "home" || slot === "search", 422, "validation_error", "slot must be home or search");
+      need(!banners.some((b) => b.active && b.slot === slot), 409, "slot_taken", "another banner is on in that slot during that time");
+      const dl = body.deepLink as { type?: string; id?: string } | undefined;
+      const bannerImg = String(body.imageId ?? "");
+      if (bannerImg) {
+        const im = images.get(bannerImg);
+        need(im && im.ready && im.owner === actor.id, 422, "validation_error", "that picture was not found: upload it again");
+      }
+      const b = { id: "bnr_" + randomBytes(5).toString("hex"), slot, title, body: String(body.body ?? ""), type: dl?.type === "release" ? "album" : (dl?.type ?? ""), linkId: dl?.id ?? "", imageId: bannerImg, imageUrl: bannerImg ? `http://127.0.0.1:8090/v1/media/${bannerImg}/large.jpg` : "", audience: (body.audience as object) ?? {}, startsAt: (body.startsAt as string) ?? null, endsAt: (body.endsAt as string) ?? null, active: true, createdAt: new Date().toISOString() };
+      banners.push(b as (typeof banners)[number]);
+      return ok(b, 201);
+    }
+    if ((mt = p.match(/^\/banners\/([^/]+)$/))) {
+      const i = banners.findIndex((x) => x.id === mt![1]);
+      need(i >= 0, 404, "not_found", "no such banner");
+      if (m === "DELETE") {
+        banners.splice(i, 1);
+        return none;
+      }
+      if (m === "PATCH" || m === "PUT") {
+        const slot = body.slot === undefined ? banners[i]!.slot : String(body.slot);
+        need(slot === "home" || slot === "search", 422, "validation_error", "slot must be home or search");
+        need(!banners.some((b, j) => j !== i && b.active && b.slot === slot), 409, "slot_taken", "another banner is on in that slot during that time");
+        const newImg = body.imageId === undefined ? undefined : String(body.imageId);
+        if (newImg) {
+          const im = images.get(newImg);
+          need(im && im.ready && im.owner === actor.id, 422, "validation_error", "that picture was not found: upload it again");
+        }
+        if (newImg !== undefined) Object.assign(banners[i]!, { imageId: newImg, imageUrl: newImg ? `http://127.0.0.1:8090/v1/media/${newImg}/large.jpg` : "" });
+        Object.assign(banners[i]!, { slot, title: body.title ?? banners[i]!.title, body: body.body ?? banners[i]!.body });
+        return ok(banners[i]);
+      }
+    }
+
     // --------------------------------------------------------- releases
     if ((mt = p.match(/^\/releases\/([^/]+)\/featured$/)) && (m === "PUT" || m === "DELETE")) {
       const r = state.releases.find((x) => x.id === mt![1]);
@@ -1756,6 +1866,27 @@ export function createMock(opts: MockOptions = {}): Mock {
       keys.push(k);
       addAudit(actor, "apikey.create", "apikey", k.id, k.name, "", { scopes, expiresAt: k.expiresAt });
       return ok({ id: k.id, name: k.name, prefix: k.prefix, scopes, expiresAt: k.expiresAt, key }, 201);
+    }
+    if ((mt = p.match(/^\/api-keys\/([^/]+)$/)) && m === "PATCH") {
+      const k = keys.find((x) => x.id === mt![1]);
+      need(k, 404, "not_found", "no such key");
+      need(!k!.revokedAt, 409, "key_revoked", "this key is revoked");
+      const list = (v: unknown) => (Array.isArray(v) ? v.map(String) : []);
+      const before = [...(k!.scopes?.length ? k!.scopes : ["import"])];
+      const hasSet = body.scopes !== undefined;
+      const hasDelta = body.add !== undefined || body.remove !== undefined;
+      need(hasSet !== hasDelta, 422, "validation_error", "send either scopes or add/remove, not both and not neither");
+      const after = hasSet ? list(body.scopes) : [...before.filter((s) => !list(body.remove).includes(s)), ...list(body.add).filter((s) => !before.includes(s))];
+      need(after.every((s) => KEY_SCOPES.includes(s)), 422, "validation_error", "unknown scope");
+      need(after.length > 0, 422, "validation_error", "a key needs at least one scope: revoke it instead");
+      need(!(after.length === 1 && after[0] === "destructive"), 422, "validation_error", "destructive needs another scope");
+      const added = after.filter((s) => !before.includes(s)).sort();
+      const removed = before.filter((s) => !after.includes(s)).sort();
+      if (added.length || removed.length) {
+        k!.scopes = [...new Set(after)];
+        addAudit(actor, "apikey.scopes", "apikey", k!.id, k!.name, "", { before: [...before].sort(), after: [...k!.scopes].sort(), added, removed });
+      }
+      return ok({ key: k, added, removed });
     }
     if ((mt = p.match(/^\/api-keys\/([^/]+)$/)) && m === "DELETE") {
       const k = keys.find((x) => x.id === mt![1] && !x.revokedAt);

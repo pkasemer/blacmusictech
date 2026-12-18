@@ -40,6 +40,9 @@ const PAGE_ICON: Record<string, ReactNode> = {
   "/enquiries": <IMail />,
   "/notifications": <IBell />,
   "/credit-links": <ILink />,
+  "/reports": <IShield />,
+  "/home-control": <IDashboard />,
+  "/banners": <IBell />,
 };
 
 export function CommandPalette({ open, onClose, onShortcuts, onSignOut }: { open: boolean; onClose: () => void; onShortcuts: () => void; onSignOut: () => void }) {

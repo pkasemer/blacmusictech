@@ -7,6 +7,7 @@ import { VisibilityBadge } from "@/components/badges";
 import { CombineDialog } from "@/components/CombineReleases";
 import { CoverUpload } from "@/components/CoverUpload";
 import { FeaturedArtistsCard } from "@/components/FeaturedArtists";
+import { RightsCard } from "@/components/RightsCard";
 import { MakeSingleDialog } from "@/components/MakeSingle";
 import { TrackMetadataCard } from "@/components/TrackMetadataCard";
 import { canFeature, featureError } from "@/lib/featured";
@@ -175,6 +176,7 @@ function PublishForm({ r, onClose, onDone }: { r: ReleaseDetail; onClose: () => 
   const toast = useToast();
   const [mode, setMode] = useState<"now" | "later">("now");
   const [when, setWhen] = useState("");
+  const [tell, setTell] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const idW = useId();
@@ -191,7 +193,7 @@ function PublishForm({ r, onClose, onDone }: { r: ReleaseDetail; onClose: () => 
         setBusy(true);
         setError("");
         try {
-          await api(`/releases/${r.id}/publish`, { method: "POST", body: mode === "later" ? { publishAt: new Date(when).toISOString() } : {} });
+          await api(`/releases/${r.id}/publish`, { method: "POST", body: { ...(mode === "later" ? { publishAt: new Date(when).toISOString() } : {}), ...(tell ? {} : { notifyFollowers: false }) } });
           toast(mode === "later" ? "Release scheduled" : "Release published");
           onDone();
           onClose();
@@ -222,6 +224,13 @@ function PublishForm({ r, onClose, onDone }: { r: ReleaseDetail; onClose: () => 
           </Field>
         )}
       </div>
+      <label className="flex items-start gap-2 text-sm">
+        <input type="checkbox" className="mt-0.5 size-4 accent-primary" checked={tell} onChange={(e) => setTell(e.target.checked)} />
+        <span>
+          <span className="font-medium">Tell the artist&rsquo;s followers</span>
+          <span className="block text-xs text-muted">They get a push and an inbox message when it goes live, at most once a day per artist. Untick to publish quietly.</span>
+        </span>
+      </label>
       {error && <ErrorBox error={error} />}
       <div className="flex justify-end gap-2">
         <Button onClick={onClose}>Cancel</Button>
@@ -239,7 +248,7 @@ export default function ReleasePage() {
   const toast = useToast();
   const q = useApi<ReleaseDetail>(`/releases/${id}`);
   const genreList = useApi<GenreList>("/api/genres");
-  const [dlg, setDlg] = useState<"takedown" | "restore" | "delete" | "publish" | "unpublish" | null>(null);
+  const [dlg, setDlg] = useState<"takedown" | "restore" | "delete" | "publish" | "unpublish" | "unschedule" | null>(null);
   const [moving, setMoving] = useState(false);
   const [single, setSingle] = useState<TrackRow | null>(null);
   const [adding, setAdding] = useState(false);
@@ -289,6 +298,7 @@ export default function ReleasePage() {
         actions={
           <>
             {!r.takenDown && (live ? <Button onClick={() => setDlg("unpublish")}>Unpublish</Button> : null)}
+            {!r.takenDown && r.visibility === "scheduled" && <Button onClick={() => setDlg("unschedule")}>Cancel schedule</Button>}
             {!r.takenDown && r.visibility !== "public" && (
               <Button variant="primary" disabled={tracks.length === 0} title={tracks.length === 0 ? "Add at least one track first" : undefined} onClick={() => setDlg("publish")}>
                 {r.visibility === "scheduled" ? "Reschedule" : "Publish"}
@@ -375,6 +385,7 @@ export default function ReleasePage() {
             </ul>
           )}
         </Card>
+        <RightsCard releaseId={r.id} rights={r.rights} onChanged={q.reload} />
         <FeaturedArtistsCard key={tracks.map((t) => `${t.id}:${t.trackNumber}:${t.title}`).join("|")} releaseId={r.id} mainArtistId={r.artistId} onChanged={() => setGuestChanges((n) => n + 1)} />
         <TrackMetadataCard releaseId={r.id} trackKey={`${guestChanges}|${tracks.map((t) => `${t.id}:${t.trackNumber}:${t.title}`).join("|")}`} />
         {!r.takenDown && (
@@ -408,6 +419,20 @@ export default function ReleasePage() {
         }}
       />
       <PublishDialog open={dlg === "publish"} r={r} onClose={() => setDlg(null)} onDone={q.reload} />
+      <ReasonDialog
+        open={dlg === "unschedule"}
+        title={`Cancel the schedule for "${r.title}"?`}
+        description="It will not go live at the planned time and goes back to a draft. You can schedule or publish it again later."
+        confirmLabel="Cancel schedule"
+        reasonLabel="Note"
+        required={false}
+        onClose={() => setDlg(null)}
+        onSubmit={async () => {
+          await api(`/releases/${r.id}/publish`, { method: "DELETE" });
+          toast("Schedule cancelled; it is a draft again");
+          q.reload();
+        }}
+      />
       <ReasonDialog
         open={dlg === "unpublish"}
         title={`Unpublish "${r.title}"?`}

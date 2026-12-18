@@ -25,6 +25,9 @@ const LABELS: Record<string, string> = {
   enquiries: "Enquiries",
   notifications: "Notifications",
   "credit-links": "Credit links",
+  reports: "Reports",
+  "home-control": "Home control",
+  banners: "Banners",
 };
 
 /** The breadcrumb trail for a path. `title` names the open item (an artist, a playlist...) once it has loaded. */
@@ -54,6 +57,9 @@ export const PAGES: { href: string; label: string; keywords: string }[] = [
   { href: "/sweepers", label: "Sweepers", keywords: "jingle audio between songs ads station ident" },
   { href: "/artists", label: "Artists", keywords: "profiles verified" },
   { href: "/credit-links", label: "Credit links", keywords: "featured artists approve decline guest credits profile link" },
+  { href: "/reports", label: "Reports", keywords: "flagged report copyright impersonation inappropriate spam moderation takedown warn suspend" },
+  { href: "/home-control", label: "Home control", keywords: "hero pins pinned slot schedule go live section banner app home" },
+  { href: "/banners", label: "Banners", keywords: "home message announcement slot" },
   { href: "/users", label: "Users", keywords: "accounts ban" },
   { href: "/recommendations", label: "Recommendations", keywords: "engine suggestions mix autoplay your sound outcomes coverage readiness" },
   { href: "/search-insights", label: "Search insights", keywords: "searches queries gaps" },

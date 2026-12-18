@@ -42,6 +42,9 @@ export const KEY_SCOPES: KeyScope[] = [
   { value: "editorial:write", label: "Edit playlists and sections", what: "Create and change playlists and sections, add songs, reorder, set covers.", risky: true },
   { value: "metadata:write", label: "Edit releases, songs and artists", what: "Change titles, genres, release dates, explicit flags, rights and artist profiles.", risky: true },
   { value: "publish", label: "Publish and unpublish", what: "Put releases and playlists in front of listeners or take them down.", risky: true },
+  { value: "notify:send", label: "Send notifications and banners", what: "Send push and inbox messages to listeners (at most 4 times to everyone in 7 days) and manage Home banners.", risky: true },
+  { value: "users:moderate", label: "Handle reports and moderation", what: "Read the reports queue, dismiss, take down, warn or suspend, flag artists and verify them. It never sees email addresses.", risky: true },
+  { value: "discovery:write", label: "Discovery (reserved)", what: "Reserved for later. Home hero and pins use Edit playlists and sections." },
   { value: "destructive", label: "Delete and merge", what: "Always used together with another scope: delete releases, playlists and sections, and merge artists. Cannot be undone.", risky: true },
 ];
 export const DEFAULT_SCOPES = ["import"];
@@ -53,7 +56,28 @@ export function scopeProblem(scopes: string[]): string {
   return "";
 }
 
-export const scopeLabel = (value: string) => KEY_SCOPES.find((s) => s.value === value)?.label ?? value;
+/** What editing a key's scopes would add and remove (each list sorted). */
+export function scopeChange(before: string[], after: string[]): { added: string[]; removed: string[] } {
+  return { added: after.filter((s) => !before.includes(s)).sort(), removed: before.filter((s) => !after.includes(s)).sort() };
+}
+
+/** The audit-log line for an "apikey.scopes" entry: what the edit added and removed. */
+export function scopeAuditNote(details: Record<string, unknown> | null | undefined): string {
+  const list = (v: unknown) => (Array.isArray(v) ? v.map(String).map(scopeLabel) : []);
+  const added = list(details?.added);
+  const removed = list(details?.removed);
+  return [added.length ? `Added: ${added.join(", ")}` : "", removed.length ? `Removed: ${removed.join(", ")}` : ""].filter(Boolean).join(". ");
+}
+
+export function keyEditError(code: string, fallback: string): string {
+  if (code === "key_revoked") return "This key has been revoked, so its scopes can no longer change. Make a new key.";
+  if (code === "not_found") return "This key no longer exists. The list has been reloaded.";
+  if (code === "not_available") return "The server cannot edit scopes yet. It needs the latest Backend update.";
+  if (code === "validation_error") return fallback;
+  return fallback;
+}
+
+export const scopeLabel =(value: string) => KEY_SCOPES.find((s) => s.value === value)?.label ?? value;
 
 export type KeyState = "active" | "expired" | "revoked";
 

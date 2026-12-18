@@ -3,7 +3,7 @@
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createMock, MOCK_ADMIN_EMAIL, MOCK_ADMIN_PASSWORD, type Mock } from "../mock/mock";
-import { isLive, keyState, progressOf } from "@/lib/imports";
+import { isLive, keyEditError, keyState, progressOf, scopeAuditNote, scopeChange } from "@/lib/imports";
 import { handleAdminProxy, handleLogin, loginByEmail, loginByIp } from "@/server/handlers";
 
 describe("key state and import progress", () => {
@@ -70,6 +70,80 @@ afterAll(async () => {
 beforeEach(() => {
   loginByIp.reset("ip:?");
   loginByEmail.reset(`email:${MOCK_ADMIN_EMAIL}`);
+});
+
+describe("banners in two places", () => {
+  it("allows one live banner per place, defaults to home, and lets a banner move", async () => {
+    const s = await signIn();
+    const post = (body: object) => call(admin(["banners"]), "/x", { method: "POST", body, ...s });
+    const home = await post({ title: "Home news" });
+    expect(home.res.status).toBe(201);
+    expect(home.json.slot).toBe("home");
+    expect((await post({ title: "Second home" })).json.error.code).toBe("slot_taken");
+    const search = await post({ title: "Search promo", slot: "search" });
+    expect(search.res.status).toBe(201);
+    expect(search.json.slot).toBe("search");
+    expect((await post({ title: "Second search", slot: "search" })).res.status).toBe(409);
+    expect((await post({ title: "Bad", slot: "elsewhere" })).res.status).toBe(422);
+    const hero = await call(admin(["home", "hero"]), "/x", { method: "PUT", body: { targetType: "release", targetId: "alb_000_0", imageId: "img_missing" }, ...s });
+    expect(hero.res.status).toBe(422); // a picture that was never uploaded is refused
+
+    const moved = await call(admin(["banners", search.json.id]), "/x", { method: "PATCH", body: { slot: "home", title: "Search promo" }, ...s });
+    expect(moved.res.status).toBe(409); // home is taken
+    const list = await call(admin(["banners"]), "/x", { jar: s.jar });
+    expect(list.json.banners.map((b: any) => b.slot).sort()).toEqual(["home", "search"]);
+    const view = await call(admin(["home"]), "/x", { jar: s.jar });
+    expect(view.json.banner.title).toBe("Home news"); // Home shows only the Home banner
+  });
+});
+
+describe("editing a key's scopes", () => {
+  it("works out what an edit adds and removes, sorted", () => {
+    expect(scopeChange(["import", "publish"], ["publish", "notify:send", "catalogue:read"])).toEqual({ added: ["catalogue:read", "notify:send"], removed: ["import"] });
+    expect(scopeChange(["import"], ["import"])).toEqual({ added: [], removed: [] });
+  });
+  it("words the audit line and the server's refusals", () => {
+    expect(scopeAuditNote({ added: ["notify:send"], removed: ["import"] })).toBe("Added: Send notifications and banners. Removed: Import songs");
+    expect(scopeAuditNote({ added: [], removed: [] })).toBe("");
+    expect(scopeAuditNote(undefined)).toBe("");
+    expect(keyEditError("key_revoked", "x")).toContain("revoked");
+    expect(keyEditError("validation_error", "unknown scope")).toBe("unknown scope");
+  });
+
+  it("changes the scopes of a live key, keeps its secret, audits it, and refuses bad edits", async () => {
+    const s = await signIn();
+    const made = await call(admin(["api-keys"]), "/x", { method: "POST", body: { name: "Manager", expiresInDays: 30, scopes: ["catalogue:read", "publish"] }, ...s });
+    const path = admin(["api-keys", made.json.id]);
+    const set = await call(path, "/x", { method: "PATCH", body: { scopes: ["catalogue:read", "notify:send", "users:moderate"] }, ...s });
+    expect(set.res.status).toBe(200);
+    expect(set.json.added).toEqual(["notify:send", "users:moderate"]);
+    expect(set.json.removed).toEqual(["publish"]);
+    expect(set.text).not.toContain(made.json.key);
+    expect(set.json.key).toMatchObject({ id: made.json.id, name: "Manager", prefix: made.json.prefix });
+
+    const delta = await call(path, "/x", { method: "PATCH", body: { add: ["metadata:write"], remove: ["users:moderate"] }, ...s });
+    expect(delta.json.key.scopes.sort()).toEqual(["catalogue:read", "metadata:write", "notify:send"]);
+
+    // nothing changes: 200, empty lists, and no audit entry
+    const before = (await call(admin(["audit-log"]), "/x?action=apikey.scopes", { jar: s.jar })).json.entries.length;
+    const same = await call(path, "/x", { method: "PATCH", body: { scopes: ["catalogue:read", "metadata:write", "notify:send"] }, ...s });
+    expect(same.json).toMatchObject({ added: [], removed: [] });
+    const log = await call(admin(["audit-log"]), "/x?action=apikey.scopes", { jar: s.jar });
+    expect(log.json.entries).toHaveLength(before);
+    expect(log.json.entries[0]).toMatchObject({ action: "apikey.scopes", targetLabel: "Manager" });
+    expect(log.json.entries[0].details.added).toEqual(["metadata:write"]);
+
+    for (const body of [{ scopes: [] }, { scopes: ["nope"] }, { scopes: ["destructive"] }, {}, { scopes: ["publish"], add: ["import"] }]) {
+      expect((await call(path, "/x", { method: "PATCH", body, ...s })).res.status).toBe(422);
+    }
+    expect((await call(path, "/x", { method: "PATCH", body: { scopes: ["publish"] }, jar: s.jar })).res.status).toBe(403); // no CSRF token
+    expect((await call(admin(["api-keys", "key_missing"]), "/x", { method: "PATCH", body: { scopes: ["publish"] }, ...s })).res.status).toBe(404);
+
+    await call(path, "/x", { method: "DELETE", ...s });
+    const revoked = await call(path, "/x", { method: "PATCH", body: { scopes: ["publish"] }, ...s });
+    expect(revoked.res.status).toBe(409);
+    expect(revoked.json.error.code).toBe("key_revoked");
+  });
 });
 
 describe("import keys through the site", () => {

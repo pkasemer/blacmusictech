@@ -152,12 +152,27 @@ export interface TrackRow {
   hasLyrics?: boolean;
   genre: string;
 }
+export interface Rights {
+  /** expired is worked out from expiresAt and cannot be set */
+  permissionStatus: "pending" | "confirmed" | "expired";
+  rightsBasis?: string;
+  confirmedBy?: string;
+  confirmedAt?: string;
+  evidenceUrl?: string;
+  expiresAt?: string | null;
+  /** where the status comes from: this release, or inherited from its artist */
+  source?: "release" | "artist";
+}
 export interface ReleaseDetail extends ReleaseRow {
   description: string;
   genre: string;
   releaseDate?: string;
   publishAt?: string | null;
   updatedAt?: string;
+  /** who gave permission for the music to be on Blac; absent on an older server */
+  rights?: Rights;
+  label?: string;
+  copyrightLine?: string;
   artist?: { id: string; name: string; banned: boolean } | null;
   takedown: null | { at: string; reason: string; by: { id: string; email: string } | null; previousVisibility: Visibility; byBan: boolean };
   tracks: TrackRow[];

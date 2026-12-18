@@ -8,7 +8,7 @@ import { useToast } from "@/components/Shell";
 import { Badge, Button, Empty, ErrorBox, Field, Input, Loading, PageHeader, Select, Table, Td, Th } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
 import { fmtDate, fmtDateTime } from "@/lib/format";
-import { DEFAULT_SCOPES, KEY_SCOPES, keyState, scopeLabel, scopeProblem, type ApiKey, type ApiKeyList, type CreatedApiKey } from "@/lib/imports";
+import { DEFAULT_SCOPES, KEY_SCOPES, keyEditError, keyState, scopeChange, scopeLabel, scopeProblem, type ApiKey, type ApiKeyList, type CreatedApiKey } from "@/lib/imports";
 import { useApi } from "@/lib/useApi";
 
 const EXPIRY = [
@@ -23,6 +23,84 @@ const IMPORT_WARNING =
   "Whoever has this key can import songs until it expires or you revoke it: it can create artists and releases, and can publish them to listeners straight away. It opens nothing else (no accounts, no other admin pages).";
 const WIDER_WARNING =
   "Whoever has this key can do everything ticked below as you, until it expires or you revoke it, and every change is recorded under its name. Whatever you leave unticked stays closed. A key never opens accounts, bans, reviews, notifications, other keys, enquiries or sweepers.";
+
+/** The tick boxes for what a key may do. The same list when a key is made and when its scopes are edited. */
+function ScopePicker({ scopes, onChange, problem }: { scopes: string[]; onChange: (s: string[]) => void; problem: string }) {
+  return (
+    <fieldset className="space-y-1">
+      <legend className="mb-1 text-xs font-medium text-ink">What the key may do</legend>
+      <ul className="divide-y divide-line rounded-control border border-line">
+        {KEY_SCOPES.map((s) => (
+          <li key={s.value}>
+            <label className="flex cursor-pointer items-start gap-2.5 px-3 py-2 text-sm hover:bg-sunken/50">
+              <input type="checkbox" className="mt-0.5 size-4 accent-primary" checked={scopes.includes(s.value)} onChange={(e) => onChange(e.target.checked ? [...scopes, s.value] : scopes.filter((v) => v !== s.value))} />
+              <span>
+                <span className="font-medium">{s.label}</span>
+                {s.risky && <span className="ml-2 text-[11px] font-medium text-warning-ink">Changes things</span>}
+                <span className="block text-xs text-muted">{s.what}</span>
+              </span>
+            </label>
+          </li>
+        ))}
+      </ul>
+      {problem && (
+        <p role="alert" className="text-xs text-danger-ink">
+          {problem}
+        </p>
+      )}
+    </fieldset>
+  );
+}
+
+/** Change what an existing key may do. Its secret, name and expiry stay the same. */
+function EditScopes({ k, onDone, onClose }: { k: ApiKey; onDone: () => void; onClose: () => void }) {
+  const toast = useToast();
+  const start = k.scopes?.length ? k.scopes : DEFAULT_SCOPES;
+  const [scopes, setScopes] = useState<string[]>(start);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const problem = scopeProblem(scopes);
+  const { added, removed } = scopeChange(start, scopes);
+  const changed = added.length + removed.length > 0;
+  return (
+    <form
+      className="space-y-4"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (busy || problem || !changed) return;
+        setBusy(true);
+        setError("");
+        try {
+          await api(`/api-keys/${k.id}`, { method: "PATCH", body: { scopes } });
+          toast(`Scopes of “${k.name}” updated`);
+          onDone();
+          onClose();
+        } catch (err) {
+          setError(err instanceof ApiError ? keyEditError(err.code, err.message) : "Could not save.");
+          setBusy(false);
+        }
+      }}
+    >
+      <p className="rounded-control border border-line bg-sunken/40 p-3 text-sm">
+        The key&rsquo;s secret, name and expiry do not change, so nobody needs a new key. <strong>The new scopes apply from the key&rsquo;s very next request.</strong> The change is recorded in the audit log.
+      </p>
+      <ScopePicker scopes={scopes} onChange={setScopes} problem={problem} />
+      {changed && (
+        <div role="status" className="space-y-0.5 text-sm">
+          {added.length > 0 && <p className="text-success-ink">Adds: {added.map(scopeLabel).join(", ")}</p>}
+          {removed.length > 0 && <p className="text-danger-ink">Removes: {removed.map(scopeLabel).join(", ")}</p>}
+        </div>
+      )}
+      {error && <ErrorBox error={error} />}
+      <div className="flex justify-end gap-2">
+        <Button onClick={onClose}>Cancel</Button>
+        <Button type="submit" variant="primary" disabled={busy || !!problem || !changed}>
+          {busy ? "Saving…" : "Save scopes"}
+        </Button>
+      </div>
+    </form>
+  );
+}
 
 function CreateForm({ onCreated, onClose }: { onCreated: (k: CreatedApiKey) => void; onClose: () => void }) {
   const [name, setName] = useState("");
@@ -58,33 +136,7 @@ function CreateForm({ onCreated, onClose }: { onCreated: (k: CreatedApiKey) => v
       <Field label="Name" htmlFor={a} hint="What or who will use it, so you can recognise and revoke it later (1–60 characters)">
         <Input id={a} value={name} maxLength={60} autoFocus placeholder="LuoTunes loader" onChange={(e) => setName(e.target.value)} />
       </Field>
-      <fieldset className="space-y-1">
-        <legend className="mb-1 text-xs font-medium text-ink">What the key may do</legend>
-        <ul className="divide-y divide-line rounded-control border border-line">
-          {KEY_SCOPES.map((s) => (
-            <li key={s.value}>
-              <label className="flex cursor-pointer items-start gap-2.5 px-3 py-2 text-sm hover:bg-sunken/50">
-                <input
-                  type="checkbox"
-                  className="mt-0.5 size-4 accent-primary"
-                  checked={scopes.includes(s.value)}
-                  onChange={(e) => setScopes((old) => (e.target.checked ? [...old, s.value] : old.filter((v) => v !== s.value)))}
-                />
-                <span>
-                  <span className="font-medium">{s.label}</span>
-                  {s.risky && <span className="ml-2 text-[11px] font-medium text-warning-ink">Changes things</span>}
-                  <span className="block text-xs text-muted">{s.what}</span>
-                </span>
-              </label>
-            </li>
-          ))}
-        </ul>
-        {problem && (
-          <p role="alert" className="text-xs text-danger-ink">
-            {problem}
-          </p>
-        )}
-      </fieldset>
+      <ScopePicker scopes={scopes} onChange={setScopes} problem={problem} />
       <Field label="Expires after" htmlFor={b} hint="Choose the shortest time the job needs. A running import finishes even if its key expires.">
         <Select id={b} value={days} onChange={(e) => setDays(Number(e.target.value))}>
           {EXPIRY.map((x) => (
@@ -159,6 +211,7 @@ export default function ApiKeysPage() {
   const [creating, setCreating] = useState(false);
   const [created, setCreated] = useState<CreatedApiKey | null>(null);
   const [revoking, setRevoking] = useState<ApiKey | null>(null);
+  const [editing, setEditing] = useState<ApiKey | null>(null);
   const keys = q.data?.keys ?? [];
   const active = keys.filter((k) => keyState(k) === "active").length;
 
@@ -218,14 +271,21 @@ export default function ApiKeysPage() {
                     <Td>{k.lastUsedAt ? fmtDateTime(k.lastUsedAt) : <span className="text-muted">Never</span>}</Td>
                     <Td>{fmtDate(k.expiresAt)}</Td>
                     <Td>
-                      <div>{k.createdBy}</div>
+                      <div className="max-w-28 break-all">{k.createdBy}</div>
                       <div className="text-[11px] text-muted">{fmtDate(k.createdAt)}</div>
                     </Td>
                     <Td className="text-right">
                       {!k.revokedAt && (
-                        <Button small variant="ghost" aria-label={`Revoke ${k.name}`} onClick={() => setRevoking(k)}>
-                          Revoke
-                        </Button>
+                        <div className="flex flex-col items-end gap-0.5 whitespace-nowrap">
+                          {s === "active" && (
+                            <Button small variant="ghost" aria-label={`Edit scopes of ${k.name}`} onClick={() => setEditing(k)}>
+                              Edit scopes
+                            </Button>
+                          )}
+                          <Button small variant="ghost" aria-label={`Revoke ${k.name}`} onClick={() => setRevoking(k)}>
+                            Revoke
+                          </Button>
+                        </div>
                       )}
                     </Td>
                   </tr>
@@ -247,6 +307,9 @@ export default function ApiKeysPage() {
             }}
           />
         )}
+      </Modal>
+      <Modal open={!!editing} title={`Scopes of “${editing?.name ?? ""}”`} onClose={() => setEditing(null)} wide>
+        {editing && <EditScopes key={editing.id} k={editing} onDone={q.reload} onClose={() => setEditing(null)} />}
       </Modal>
       <Modal open={!!created} title="Your new key" onClose={() => setCreated(null)} wide dismissable={false}>
         {created && <Reveal created={created} onDone={() => setCreated(null)} />}

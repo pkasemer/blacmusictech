@@ -26,6 +26,7 @@ const GROUPS: { title: string; items: NavItem[] }[] = [
       { href: "/", label: "Dashboard", icon: <IDashboard /> },
       { href: "/reviews", label: "Reviews", icon: <ICheck /> },
       { href: "/enquiries", label: "Enquiries", icon: <IMail /> },
+      { href: "/reports", label: "Reports", icon: <IShield /> },
       { href: "/notifications", label: "Notifications", icon: <IBell /> },
       { href: "/verifications", label: "Verifications", icon: <IShield /> },
     ],
@@ -35,6 +36,8 @@ const GROUPS: { title: string; items: NavItem[] }[] = [
     items: [
       { href: "/playlists", label: "Playlists", icon: <IPlaylist /> },
       { href: "/sections", label: "Sections", icon: <ILayers /> },
+      { href: "/home-control", label: "Home control", icon: <IDashboard /> },
+      { href: "/banners", label: "Banners", icon: <IBell /> },
       { href: "/featured", label: "Featured releases", icon: <IStar /> },
       { href: "/releases", label: "Releases", icon: <IDisc /> },
       { href: "/metadata", label: "Metadata review", icon: <ICheck /> },
@@ -125,7 +128,8 @@ export function Sidebar({
   const reviews = useWaiting<ReviewList>("/reviews?status=pending&limit=1", REVIEWS_CHANGED, pathname);
   const inquiries = useWaiting<InquiryList>("/inquiries?limit=1", INQUIRIES_CHANGED, pathname);
   const links = useWaiting<CreditLinkList>("/credit-links?status=pending&limit=1", CREDIT_LINKS_CHANGED, pathname);
-  const counts: Record<string, number> = { "/reviews": reviews?.pending ?? 0, "/enquiries": inquiries?.counts.new ?? 0, "/credit-links": links?.counts?.pending ?? 0 };
+  const reports = useWaiting<{ open?: number }>("/reports?status=open&limit=1", "blac:reports-changed", pathname);
+  const counts: Record<string, number> = { "/reviews": reviews?.pending ?? 0, "/enquiries": inquiries?.counts.new ?? 0, "/credit-links": links?.counts?.pending ?? 0, "/reports": reports?.open ?? 0 };
   const isActive = (href: string) => (href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`));
 
   const saved = (title: string, list: SavedItem[], icon: ReactNode) =>
